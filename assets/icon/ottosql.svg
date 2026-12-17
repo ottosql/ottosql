@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<!-- OttoSQL app icon (A1, classic gold): a database whose middle disk is gold, a change staged for review, with the app's AI spark on the disk's right shoulder, its inner corners rounded (design/spark-corners.html, C). Proposal 06, design/app-icons.html. -->
+<title>OttoSQL</title><defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2E4054"/><stop offset="1" stop-color="#0F1721"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/><stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#94A3B3"/><stop offset="0.22" stop-color="#D3DCE5"/><stop offset="0.4" stop-color="#F7F9FB"/><stop offset="0.62" stop-color="#DFE6ED"/><stop offset="1" stop-color="#A7B5C3"/></linearGradient>
+    <radialGradient id="face" cx="0.42" cy="0.35" r="0.75"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DCE4EC"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#74490C"/><stop offset="0.12" stop-color="#A56E17"/><stop offset="0.33" stop-color="#E2B652"/><stop offset="0.43" stop-color="#FCE7A6"/><stop offset="0.55" stop-color="#F1CB68"/><stop offset="0.78" stop-color="#C58C27"/><stop offset="1" stop-color="#7E500E"/></linearGradient>
+    <linearGradient id="depth" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/><stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.18"/></linearGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFEFB8"/><stop offset="0.55" stop-color="#F1CB68"/><stop offset="1" stop-color="#C58C27"/></linearGradient>
+    <filter id="lift" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#0B1016" flood-opacity="0.32"/></filter>
+    <filter id="soft" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="18"/></filter></defs>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#plate)" filter="url(#lift)"/>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sheen)"/>
+    <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="4"/>
+    <ellipse cx="512" cy="722" rx="236" ry="46" fill="#05090E" opacity="0.55" filter="url(#soft)"/>
+    <path d="M287 330 V700 A225 72 0 0 0 737 700 V330 Z" fill="url(#silver)"/>
+    <path d="M287 453 A225 72 0 0 0 737 453 V577 A225 72 0 0 1 287 577 Z" fill="url(#gold)"/>
+    <path d="M287 453 A225 72 0 0 0 737 453 V577 A225 72 0 0 1 287 577 Z" fill="url(#depth)"/>
+    <path d="M293 461 A219 70 0 0 0 731 461" fill="none" stroke="#FFF6D6" stroke-opacity="0.7" stroke-width="4"/>
+    <path d="M287 453 A225 72 0 0 0 737 453 M287 577 A225 72 0 0 0 737 577" fill="none" stroke="#132030" stroke-width="10"/>
+    <path d="M287 700 A225 72 0 0 0 737 700" fill="none" stroke="#8796A6" stroke-opacity="0.6" stroke-width="3"/>
+    <ellipse cx="512" cy="330" rx="225" ry="72" fill="url(#face)"/>
+    <ellipse cx="512" cy="330" rx="223" ry="70" fill="none" stroke="#B4C2D0" stroke-width="5"/>
+    <path d="M742 340 L759.7 400.7 Q767.3 426.7 793.3 434.3 L854 452 L793.3 469.7 Q767.3 477.3 759.7 503.3 L742 564 L724.3 503.3 Q716.7 477.3 690.7 469.7 L630 452 L690.7 434.3 Q716.7 426.7 724.3 400.7 Z" fill="#132030" stroke="#132030" stroke-width="16" stroke-linejoin="round"/>
+    <path d="M742 340 L759.7 400.7 Q767.3 426.7 793.3 434.3 L854 452 L793.3 469.7 Q767.3 477.3 759.7 503.3 L742 564 L724.3 503.3 Q716.7 477.3 690.7 469.7 L630 452 L690.7 434.3 Q716.7 426.7 724.3 400.7 Z" fill="url(#spark)"/></svg>

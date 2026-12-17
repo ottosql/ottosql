@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<!-- OttoSQL app icon, drawn for 16 and 32 px: the master (ottosql.svg) simplified so its parts survive. The spark is wider and brighter, its centre on a pixel centre at 16 px, and only the part crossing the drum has an outline. -->
+<title>OttoSQL</title>
+<defs>
+  <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2E4054"/><stop offset="1" stop-color="#121B26"/></linearGradient>
+  <linearGradient id="silver" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#B9C5D1"/><stop offset="0.4" stop-color="#F4F7FA"/><stop offset="1" stop-color="#BCC8D4"/></linearGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#B07A1E"/><stop offset="0.4" stop-color="#F6D27A"/><stop offset="1" stop-color="#B9822A"/></linearGradient>
+</defs>
+<rect x="84" y="84" width="856" height="856" rx="192" fill="url(#plate)"/>
+<path d="M242 296 V720 A270 90 0 0 0 782 720 V296 Z" fill="url(#silver)"/>
+<path d="M242 418 A270 90 0 0 0 782 418 V600 A270 90 0 0 1 242 600 Z" fill="url(#gold)"/>
+<path d="M242 418 A270 90 0 0 0 782 418 M242 600 A270 90 0 0 0 782 600" fill="none" stroke="#0F1822" stroke-width="34"/>
+<ellipse cx="512" cy="296" rx="270" ry="90" fill="#FFFFFF"/>
+<path d="M800 280 L846 370 L846 462 L800 552 L754 462 L664 416 L754 370 Z" fill="#0F1822" stroke="#0F1822" stroke-width="52" stroke-linejoin="round"/>
+<path d="M800 280 L846 370 L936 416 L846 462 L800 552 L754 462 L664 416 L754 370 Z" fill="#FFF1C2"/>
+</svg>

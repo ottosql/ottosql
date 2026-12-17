@@ -1,0 +1,40 @@
+# Shortcuts for this project (https://taskfile.dev; on a Mac, `brew install go-task`).
+# `task` lists them.
+version: '3'
+
+vars:
+  # Under target/, so it's never committed. They stay across ssh-down and ssh-up.
+  SSH_KEYS: '{{.ROOT_DIR}}/target/ssh-test-keys'
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - '{{.TASK_EXE}} --list'
+
+  run:
+    desc: Run the app
+    cmds:
+      - cargo run
+
+  test:
+    desc: Run the tests that need no servers
+    cmds:
+      - cargo test
+
+  ssh-up:
+    desc: Start an SSH server for trying and testing, with a PostgreSQL and a MySQL only it can reach
+    cmds:
+      - scripts/ssh-test-env.sh up "{{.SSH_KEYS}}"
+
+  ssh-down:
+    desc: Stop and remove the SSH server and its databases
+    cmds:
+      - scripts/ssh-test-env.sh down
+
+  ssh-test:
+    desc: Run the SSH tests, after ssh-up
+    env:
+      OTTOSQL_TEST_SSH: '{{.SSH_KEYS}}'
+    cmds:
+      - cargo test --test ssh_tunnel
