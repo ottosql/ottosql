@@ -94,7 +94,7 @@ cargo run --release
 ```
 
 - **macOS**: needs the Xcode command-line tools.
-- **Windows**: no extra setup expected.
+- **Windows**: needs the Visual Studio C++ build tools; Rust's installer offers to set them up.
 - **Linux**: eframe's README lists these packages for Debian and Ubuntu:
   `sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev`.
   The file picker needs `xdg-desktop-portal`.
