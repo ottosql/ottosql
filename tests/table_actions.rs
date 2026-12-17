@@ -10,9 +10,9 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::*;
-use ottosql::model::Environment;
 use egui::{Key, Modifiers, Role, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::model::Environment;
 
 fn shop(environment: Environment) -> (Fixture, PathBuf, WorkspaceApp) {
     shop_scaled(environment, Theme::Light, 1.0)

@@ -391,7 +391,8 @@ fn sql_number(text: &str) -> bool {
 
 fn sql_literal(d: Dialect, value: Option<&str>, kind: Kind) -> String {
     let Some(v) = value else { return "NULL".to_owned() };
-    let hex = |h: &str| !h.is_empty() && h.len().is_multiple_of(2) && h.chars().all(|c| c.is_ascii_hexdigit());
+    let hex =
+        |h: &str| !h.is_empty() && h.len().is_multiple_of(2) && h.chars().all(|c| c.is_ascii_hexdigit());
     match kind {
         Kind::Number if sql_number(v) => v.to_owned(),
         Kind::Bool => match v {

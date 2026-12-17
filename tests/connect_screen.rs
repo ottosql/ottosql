@@ -6,12 +6,12 @@
 mod common;
 
 use common::*;
-use ottosql::library::Library;
-use ottosql::model::{Driver, Environment, MyTls, PgSsl};
-use ottosql::secrets::SecretStore;
 use egui::Theme;
 use egui::os::OperatingSystem;
 use egui_kittest::kittest::Queryable;
+use ottosql::library::Library;
+use ottosql::model::{Driver, Environment, MyTls, PgSsl};
+use ottosql::secrets::SecretStore;
 
 #[test]
 fn empty_library_opens_on_a_new_postgres_form() {

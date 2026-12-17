@@ -7,16 +7,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use egui::os::OperatingSystem;
+use egui::{Role, Theme, ThemePreference, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use ottosql::ConnectApp;
 use ottosql::last_session::{LastSession, Saved};
 use ottosql::library::Library;
 use ottosql::model::{ConnectionConfig, Draft, Driver, Environment};
 use ottosql::secrets::{MemorySecrets, SecretStore};
 use ottosql::settings::Settings;
-use egui::os::OperatingSystem;
-use egui::{Role, Theme, ThemePreference, vec2};
-use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
 use sqlx::Connection as _;
 
 pub type App = Harness<'static, ConnectApp>;

@@ -7,9 +7,9 @@ mod common;
 use std::path::PathBuf;
 
 use common::*;
-use ottosql::model::Environment;
 use egui::{Event, Key, Modifiers, Role, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::model::Environment;
 
 fn shop() -> (Fixture, PathBuf, WorkspaceApp) {
     shop_sized(egui::vec2(1280.0, 800.0))
@@ -564,7 +564,7 @@ fn leaving_a_tab_finishes_the_cell_being_typed_in() {
     assert!(app.query_by_role_and_label(Role::Row, "internal_notes").is_some());
 }
 
-/// + works from its tab; a builder left open waits there, without taking
+/// `+` works from its tab; a builder left open waits there, without taking
 /// the keys from the tab that's on show.
 #[test]
 fn a_tab_adds_to_its_section_and_keeps_a_builder_open() {
@@ -1070,7 +1070,8 @@ fn the_key_editor_stays_in_a_narrow_pane() {
     let edge = app.get_by_role_and_label(Role::Code, "DDL").rect().left();
     let ends = |app: &WorkspaceApp, words: &str| {
         let cells = painted(app);
-        let (_, _, rect) = cells.iter().find(|(t, ..)| t.contains(words)).unwrap_or_else(|| panic!("{words}"));
+        let (_, _, rect) =
+            cells.iter().find(|(t, ..)| t.contains(words)).unwrap_or_else(|| panic!("{words}"));
         assert!(rect.right() <= edge, "{words} ends at {}; the pane at {edge}", rect.right());
     };
     app.get_by_label("Column 2").click();
@@ -1083,7 +1084,9 @@ fn the_key_editor_stays_in_a_narrow_pane() {
         let right = app.get_by_label(label).rect().right();
         assert!(right <= edge, "{label} ends at {right}; the pane at {edge}");
     }
-    for (role, label) in [(Role::ComboBox, "On delete"), (Role::ComboBox, "On update"), (Role::Button, "Cancel")] {
+    for (role, label) in
+        [(Role::ComboBox, "On delete"), (Role::ComboBox, "On update"), (Role::Button, "Cancel")]
+    {
         let right = app.get_by_role_and_label(role, label).rect().right();
         assert!(right <= edge, "{label} ends at {right}; the pane at {edge}");
     }
@@ -1258,7 +1261,11 @@ fn the_list_of_indexes_leads_with_the_columns() {
     let row = app.get_by_role_and_label(Role::Row, "enrollment_one").rect();
     let cells = painted(&app);
     let at = |text: &str| {
-        cells.iter().find(|(t, _, r)| t == text && row.contains(r.center())).unwrap_or_else(|| panic!("{text}")).clone()
+        cells
+            .iter()
+            .find(|(t, _, r)| t == text && row.contains(r.center()))
+            .unwrap_or_else(|| panic!("{text}"))
+            .clone()
     };
     let (columns, condition, kind, name) =
         (at("course_id"), at("WHERE note IS NULL"), at("unique index"), at("enrollment_one"));
@@ -1294,7 +1301,8 @@ fn the_index_and_check_editors_stay_in_a_narrow_pane() {
     app.get_by_role_and_label(Role::Button, "Add a condition").click();
     app.run_ok();
     let edge = app.get_by_role_and_label(Role::Code, "DDL").rect().left();
-    for label in ["Index name", "Column 1", "Column 2", "Condition", "Add index", "Remove", "Remove column 2"] {
+    for label in ["Index name", "Column 1", "Column 2", "Condition", "Add index", "Remove", "Remove column 2"]
+    {
         let right = app.get_by_label(label).rect().right();
         assert!(right <= edge, "{label} ends at {right}; the pane at {edge}");
     }
@@ -1354,7 +1362,9 @@ fn a_column_that_needs_quotes_goes_in_with_them() {
     std::fs::File::create(&db).unwrap();
     sqlite_run(&db, "CREATE TABLE t (id INTEGER PRIMARY KEY, \"per cent\" INTEGER);");
     let mut app = workspace_sized(&db, Theme::Light, Environment::Local, 1.0, egui::vec2(1280.0, 800.0));
-    wait_until(&mut app, "the tables list", |a| a.query_by_role_and_label(Role::ListBoxOption, "t").is_some());
+    wait_until(&mut app, "the tables list", |a| {
+        a.query_by_role_and_label(Role::ListBoxOption, "t").is_some()
+    });
     structure_of(&mut app, "t");
     app.get_by_role_and_label(Role::Button, "Add a check").click();
     app.run_ok();
@@ -1392,10 +1402,8 @@ fn hints_use_the_table_s_own_columns() {
         (check, condition)
     };
     // A number, and a column that says rows can be soft-deleted.
-    let (check, condition) = hint_for(
-        "CREATE TABLE a (id INTEGER PRIMARY KEY, price NUMERIC, deleted_at TEXT);",
-        "a",
-    );
+    let (check, condition) =
+        hint_for("CREATE TABLE a (id INTEGER PRIMARY KEY, price NUMERIC, deleted_at TEXT);", "a");
     assert_eq!((check.as_str(), condition.as_str()), ("price >= 0", "deleted_at IS NULL"));
     // Keys are passed over: text, and a column that can be empty.
     let (check, condition) = hint_for(
@@ -1418,7 +1426,10 @@ fn a_long_expression_wraps_and_enter_still_adds_it() {
     let short = app.get_by_label("Expression").rect();
     let insert = app.get_by_role_and_label(Role::ComboBox, "Insert a column").rect();
     assert_eq!(short.height(), app.get_by_label("Check name").rect().height());
-    assert!(short.right() <= insert.left() && (short.top() - insert.top()).abs() < 1.0, "{short:?} {insert:?}");
+    assert!(
+        short.right() <= insert.left() && (short.top() - insert.top()).abs() < 1.0,
+        "{short:?} {insert:?}"
+    );
 
     app.get_by_label("Expression").focus();
     app.run_ok();
@@ -1522,7 +1533,11 @@ fn the_list_of_keys_leads_with_the_link() {
     let cells = painted(&app);
     let row = app.get_by_role_and_label(Role::Row, "the key on plan").rect();
     let at = |text: &str| {
-        cells.iter().find(|(t, _, r)| t == text && row.contains(r.center())).unwrap_or_else(|| panic!("{text}")).clone()
+        cells
+            .iter()
+            .find(|(t, _, r)| t == text && row.contains(r.center()))
+            .unwrap_or_else(|| panic!("{text}"))
+            .clone()
     };
     let (link, cascade, no_action, name) = (at("plan"), at("CASCADE"), at("NO ACTION"), at("unnamed"));
     // customers.plan is ON UPDATE CASCADE, ON DELETE NO ACTION: On delete comes first.

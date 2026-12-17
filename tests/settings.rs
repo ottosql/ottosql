@@ -4,10 +4,10 @@
 mod common;
 
 use common::*;
-use ottosql::fonts::{self, family};
-use ottosql::settings::{Density, ThemeChoice};
 use egui::{FontId, Key, Modifiers, Role, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::fonts::{self, family};
+use ottosql::settings::{Density, ThemeChoice};
 use std::time::Duration;
 
 fn open_settings(app: &mut App) {

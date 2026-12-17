@@ -11,10 +11,10 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
-use ottosql::model::Environment;
-use ottosql::workspace::{Action, MAX_PAGES, PAGE_ROWS};
 use egui::{Event, FontId, Key, Modifiers, OutputCommand, Role, Theme};
 use egui_kittest::kittest::Queryable;
+use ottosql::model::Environment;
+use ottosql::workspace::{Action, MAX_PAGES, PAGE_ROWS};
 
 /// A workspace over a sample database with `customers` rows.
 fn workspace(customers: u64, theme: Theme) -> (Fixture, WorkspaceApp) {
@@ -1276,7 +1276,11 @@ fn the_editor_stops_at_the_splitter_however_far_it_is_dragged() {
 
         let edge = results_edge(&app);
         let clip = clip_of_text(&app, "select 1;");
-        assert!(clip.bottom() <= edge + 1.0, "{height}: drawn to {}, the splitter's at {edge}", clip.bottom());
+        assert!(
+            clip.bottom() <= edge + 1.0,
+            "{height}: drawn to {}, the splitter's at {edge}",
+            clip.bottom()
+        );
         // At every window size it goes as far, and leaves two lines to type in.
         assert!((42.0..=50.0).contains(&clip.height()), "{height}: {} of editor", clip.height());
 

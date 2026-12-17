@@ -4,9 +4,9 @@
 mod common;
 
 use common::*;
-use ottosql::model::Environment;
 use egui::{Key, Modifiers, OutputCommand, Role, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::model::Environment;
 
 fn shop(theme: Theme) -> (Fixture, WorkspaceApp) {
     let fx = Fixture::new();
@@ -460,7 +460,13 @@ fn a_tab_shows_its_section_with_how_many_rows_each_has() {
     // Nothing to add from here, and an empty one still opens to say so.
     open_tab(&mut app, "Triggers");
     assert!(app.query_by_role_and_label(Role::Row, "customers_name_trim").is_some());
-    assert!(app.query_all_by_role(Role::Button).all(|b| !b.accesskit_node().label().unwrap_or_default().starts_with("Add a")));
+    assert!(
+        app.query_all_by_role(Role::Button).all(|b| !b
+            .accesskit_node()
+            .label()
+            .unwrap_or_default()
+            .starts_with("Add a"))
+    );
     open_tab(&mut app, "Referenced by");
     assert!(app.query_by_label("No other table points at this one.").is_some());
 }

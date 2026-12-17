@@ -7,10 +7,10 @@ mod common;
 use std::path::PathBuf;
 
 use common::*;
-use ottosql::model::Environment;
 use egui::accesskit::SortDirection;
 use egui::{Event, Key, Modifiers, Role, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::model::Environment;
 
 const ID: usize = 1;
 const PLAN: usize = 4;

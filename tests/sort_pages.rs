@@ -7,11 +7,11 @@ mod common;
 use std::path::PathBuf;
 
 use common::*;
-use ottosql::model::Environment;
-use ottosql::settings::{self, RowLimit};
 use egui::accesskit::SortDirection;
 use egui::{Event, Key, Modifiers, Role, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::model::Environment;
+use ottosql::settings::{self, RowLimit};
 
 /// A workspace over a sample database with `customers` rows, on its `customers` table.
 fn customers(rows: u64) -> (Fixture, PathBuf, WorkspaceApp) {

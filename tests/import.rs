@@ -115,14 +115,20 @@ fn every_row_is_checked_before_any_goes_in() {
     next(&mut app);
 
     wait_for(&mut app, "Import 2 rows into customers?");
-    assert!(shows(&app, "INSERT INTO \"customers\" (\"email\", \"name\", \"plan\", \"country\", \"mrr\", \"notes\") VALUES"));
+    assert!(shows(
+        &app,
+        "INSERT INTO \"customers\" (\"email\", \"name\", \"plan\", \"country\", \"mrr\", \"notes\") VALUES"
+    ));
     assert!(!shows(&app, "This is a Prod connection"));
     app.get_by_role_and_label(Role::Button, "Import 2 rows").click();
     app.run_ok();
     wait_for(&mut app, "Imported 2 rows into customers");
     assert!(app.query_by_label("Import 2 rows into customers?").is_none(), "closed");
     assert_eq!(
-        column(&db, "SELECT email || ' ' || name || ' ' || ifnull(country, 'NULL') || ' ' || mrr FROM customers WHERE id > 2 ORDER BY id"),
+        column(
+            &db,
+            "SELECT email || ' ' || name || ' ' || ifnull(country, 'NULL') || ' ' || mrr FROM customers WHERE id > 2 ORDER BY id"
+        ),
         ["noor@sun.io Noor Haddad AE 149", "mei@mail.cn Mei Lin NULL 499"]
     );
 }
@@ -152,7 +158,10 @@ fn a_row_already_there_stops_it_or_is_updated() {
     app.get_by_role_and_label(Role::Button, "Import 2 rows").click();
     wait_for(&mut app, "Imported 2 rows into customers");
     assert!(shows(&app, "1 of them updated"));
-    assert_eq!(column(&db, "SELECT CAST(mrr AS TEXT) FROM customers WHERE email = 'grace@mail.dev'"), ["999"]);
+    assert_eq!(
+        column(&db, "SELECT CAST(mrr AS TEXT) FROM customers WHERE email = 'grace@mail.dev'"),
+        ["999"]
+    );
     assert_eq!(column(&db, "SELECT CAST(count(*) AS TEXT) FROM customers"), ["3"]);
 }
 
@@ -180,7 +189,9 @@ fn into_a_new_table_with_types_from_the_file() {
     let (fx, db, mut app) = shop(Environment::Local);
     let csv = "sku\tprice\tadded\tactive\nA-1\t9.50\t2026-10-01\ttrue\nB-2\t12\t2026-10-02\tfalse\n";
     let path = file(&fx, "stock.tsv", csv.as_bytes());
-    let lit = |app: &WorkspaceApp| app.state().workspace.as_ref().unwrap().menu_state(&app.ctx).is_lit(Command::Import);
+    let lit = |app: &WorkspaceApp| {
+        app.state().workspace.as_ref().unwrap().menu_state(&app.ctx).is_lit(Command::Import)
+    };
     assert!(lit(&app), "File → Import… with nothing picked makes a new table");
     app.state_mut().workspace.as_mut().unwrap().import_next_from(path);
     app.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::I);
@@ -189,7 +200,9 @@ fn into_a_new_table_with_types_from_the_file() {
     wait_for(&mut app, "2 rows · 4 columns · UTF-8 · separated by tabs");
     next(&mut app);
     checked(&mut app);
-    for (column, type_name) in [("sku", "TEXT"), ("price", "NUMERIC"), ("added", "DATE"), ("active", "BOOLEAN")] {
+    for (column, type_name) in
+        [("sku", "TEXT"), ("price", "NUMERIC"), ("added", "DATE"), ("active", "BOOLEAN")]
+    {
         let label = format!("{column} type");
         let combo = app.get_by_role_and_label(Role::ComboBox, &label);
         assert_eq!(combo.accesskit_node().value().as_deref(), Some(type_name), "{column}");
@@ -202,8 +215,13 @@ fn into_a_new_table_with_types_from_the_file() {
     assert!(shows(&app, "CREATE TABLE \"stock\" (\n  \"id\" INTEGER PRIMARY KEY,"));
     app.get_by_role_and_label(Role::Button, "Import 2 rows").click();
     wait_for(&mut app, "Imported 2 rows into stock");
-    assert_eq!(column(&db, "SELECT id || ' ' || sku || ' ' || price FROM stock ORDER BY id"), ["1 A-1 9.5", "2 B-2 12"]);
-    wait_until(&mut app, "the new table in the list", |a| a.query_by_role_and_label(Role::ListBoxOption, "stock").is_some());
+    assert_eq!(
+        column(&db, "SELECT id || ' ' || sku || ' ' || price FROM stock ORDER BY id"),
+        ["1 A-1 9.5", "2 B-2 12"]
+    );
+    wait_until(&mut app, "the new table in the list", |a| {
+        a.query_by_role_and_label(Role::ListBoxOption, "stock").is_some()
+    });
 }
 
 #[test]

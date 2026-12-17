@@ -82,6 +82,8 @@ pub enum Event {
 
 /// Why the panel can't ask anything now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Each names what's missing, so "No" is part of every name, not a prefix to drop.
+#[allow(clippy::enum_variant_names)]
 pub enum Blocker {
     NoKey(Provider),
     NoModel(Provider),

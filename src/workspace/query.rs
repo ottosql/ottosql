@@ -312,12 +312,7 @@ impl QueryTab {
         }
     }
 
-    pub fn ui(
-        &mut self,
-        ui: &mut Ui,
-        p: &Palette,
-        schema: &SchemaIndex,
-    ) -> TabRequest {
+    pub fn ui(&mut self, ui: &mut Ui, p: &Palette, schema: &SchemaIndex) -> TabRequest {
         let mut request = TabRequest::default();
         let mut asked = None;
         let ai = settings::ai(ui.ctx());

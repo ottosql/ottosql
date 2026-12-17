@@ -40,7 +40,10 @@ impl Library {
         let path = Self::default_path()?;
         let new = path.parent()?;
         copy_old_folder(&old, new).err().map(|e| {
-            format!("Couldn't bring your connections over from dbsql ({e}). They're still in {}.", old.display())
+            format!(
+                "Couldn't bring your connections over from dbsql ({e}). They're still in {}.",
+                old.display()
+            )
         })
     }
 
@@ -225,7 +228,11 @@ mod tests {
         assert_eq!(fs::read_to_string(new.join("connections.json")).unwrap(), "the connections");
         assert_eq!(fs::read_to_string(new.join("passwords.json")).unwrap(), "the passwords");
         assert_eq!(fs::read_to_string(new.join("nested/kept.json")).unwrap(), "kept");
-        assert_eq!(fs::read_to_string(old.join("passwords.json")).unwrap(), "the passwords", "the old one stays");
+        assert_eq!(
+            fs::read_to_string(old.join("passwords.json")).unwrap(),
+            "the passwords",
+            "the old one stays"
+        );
     }
 
     #[test]

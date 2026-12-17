@@ -1,5 +1,4 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 // The program file is named OttoSQL, which Rust would rather see in lower case.
 #![allow(non_snake_case)]
 
@@ -65,7 +64,10 @@ fn main() -> eframe::Result {
             if (secrets.moved || keys.moved) && !still_needed {
                 let _ = vault.forget_store_key();
             }
-            ottosql::ai::install(&cc.egui_ctx, ottosql::ai::Service { keys, api: ottosql::ai::Api::default() });
+            ottosql::ai::install(
+                &cc.egui_ctx,
+                ottosql::ai::Service { keys, api: ottosql::ai::Api::default() },
+            );
             let warnings: Vec<String> = [
                 adopt_warning,
                 library_warning,

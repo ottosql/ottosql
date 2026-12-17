@@ -197,8 +197,7 @@ async fn postgres_update_sql_type_checks_without_writing() {
         if shape.read_only.is_some() || shape.rows == 0 {
             continue;
         }
-        let rows =
-            browse::page(&session, &info.table, &shape, 0, 1, None).await.unwrap();
+        let rows = browse::page(&session, &info.table, &shape, 0, 1, None).await.unwrap();
         let (row, key) = (&rows[0], shape.row_key(&rows[0]).unwrap());
         let set: Vec<Assignment<'_>> = shape
             .columns
@@ -258,8 +257,7 @@ async fn postgres_insert_and_delete_sql_type_checks_without_writing() {
             continue;
         }
         let s = structure::structure(&session, &info.table).await.unwrap();
-        let rows =
-            browse::page(&session, &info.table, &shape, 0, 1, None).await.unwrap();
+        let rows = browse::page(&session, &info.table, &shape, 0, 1, None).await.unwrap();
         let (row, key) = (&rows[0], shape.row_key(&rows[0]).unwrap());
         let filled_by_database =
             |name: &str| s.columns.iter().any(|c| c.name == name && c.automatic.is_some());
@@ -360,9 +358,7 @@ async fn commit_round_trip(var: &str, driver: Driver) {
         .find(|t| t.table.name == "ottosql_scratch")
         .unwrap();
     let shape = browse::shape(&session, &info.table, None).await.unwrap();
-    let read = || async {
-        browse::page(&session, &info.table, &shape, 0, 10, None).await.unwrap()
-    };
+    let read = || async { browse::page(&session, &info.table, &shape, 0, 10, None).await.unwrap() };
     let rows = read().await;
     let key = |row: usize| shape.row_key(&rows[row]).unwrap();
     let col = |name: &str| shape.columns.iter().position(|c| c.name == name).unwrap();
@@ -718,7 +714,8 @@ async fn values_on_a_server(var: &str, driver: Driver, schema: &str, slow: &'sta
         assert_eq!(check(found).await, None, "{found}");
     }
 
-    let wrong = "subject_id NOT IN (SELECT id FROM ottosql_val_subject WHERE lower(name) = lower('mathematics'))";
+    let wrong =
+        "subject_id NOT IN (SELECT id FROM ottosql_val_subject WHERE lower(name) = lower('mathematics'))";
     let warning = check(wrong).await.unwrap();
     assert_eq!(
         warning.text,
@@ -1221,8 +1218,12 @@ async fn schema_changes_commit_one_by_one_on(var: &str) {
     ] {
         exec(sql).await.unwrap();
     }
-    let info =
-        browse::tables(&session).await.unwrap().into_iter().find(|t| t.table.name == "ottosql_schema").unwrap();
+    let info = browse::tables(&session)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|t| t.table.name == "ottosql_schema")
+        .unwrap();
     let s = ottosql::db::structure::structure(&session, &info.table).await.unwrap();
     assert_eq!(s.triggers[0].uses, ["email"]);
     assert_eq!(s.views.first().map(|v| v.uses.clone()), Some(vec!["id".to_owned(), "mrr".to_owned()]));
@@ -1377,8 +1378,12 @@ async fn postgres_schema_changes_commit_in_one_transaction() {
     )
     .await
     .unwrap();
-    let info =
-        browse::tables(&session).await.unwrap().into_iter().find(|t| t.table.name == "ottosql_schema").unwrap();
+    let info = browse::tables(&session)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|t| t.table.name == "ottosql_schema")
+        .unwrap();
     let s = ottosql::db::structure::structure(&session, &info.table).await.unwrap();
     assert_eq!(
         s.views.first().map(|v| v.uses.clone()),
@@ -1664,7 +1669,9 @@ async fn keys_checks_comments_and_a_move_commit_on(var: &str) {
     assert_eq!(columns, ["id", "notes", "email", "plan_id", "plan_name", "mrr"]);
     // The new key holds.
     assert!(
-        exec("INSERT INTO ottosql_keys (email, plan_id, plan_name) VALUES ('x@y.z', 1, 'gone')").await.is_err()
+        exec("INSERT INTO ottosql_keys (email, plan_id, plan_name) VALUES ('x@y.z', 1, 'gone')")
+            .await
+            .is_err()
     );
 
     exec("DROP TABLE ottosql_keys").await.unwrap();
@@ -2109,8 +2116,12 @@ async fn sorted_pages(var: &str, driver: Driver) {
         })
         .collect();
     exec(format!("INSERT INTO ottosql_sorted VALUES {}", rows.join(", "))).await;
-    let info =
-        browse::tables(&session).await.unwrap().into_iter().find(|t| t.table.name == "ottosql_sorted").unwrap();
+    let info = browse::tables(&session)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|t| t.table.name == "ottosql_sorted")
+        .unwrap();
     let shape = browse::shape(&session, &info.table, None).await.unwrap();
     let sort = |column: &str, direction: &str| RowsView {
         filter: String::new(),
@@ -2120,10 +2131,17 @@ async fn sorted_pages(var: &str, driver: Driver) {
     let read = |view: Option<RowsView>, offset, limit| {
         let (reader, info, shape) = (&reader, &info, &shape);
         async move {
-            let rows =
-                browse::filtered_page(reader, &info.table, shape, &view.unwrap_or_default(), offset, limit, None)
-                    .await
-                    .unwrap();
+            let rows = browse::filtered_page(
+                reader,
+                &info.table,
+                shape,
+                &view.unwrap_or_default(),
+                offset,
+                limit,
+                None,
+            )
+            .await
+            .unwrap();
             rows.iter()
                 .map(|row| row.iter().map(|v| v.as_deref().map(str::to_owned)).collect::<Vec<_>>())
                 .collect::<Vec<_>>()
@@ -2336,7 +2354,9 @@ async fn stopping(var: &str, driver: Driver, slow: &str, lock: &[&str], unlock: 
     if driver == Driver::Postgres {
         assert!(result.unwrap_err().is_stopped());
     }
-    query::run(&mut console, "SELECT * FROM ottosql_stop_kept", None).await.unwrap_or_else(|e| panic!("{e:?}"));
+    query::run(&mut console, "SELECT * FROM ottosql_stop_kept", None)
+        .await
+        .unwrap_or_else(|e| panic!("{e:?}"));
 
     // A page: it waits on the lock until the server is told otherwise.
     for sql in lock {
@@ -2353,14 +2373,10 @@ async fn stopping(var: &str, driver: Driver, slow: &str, lock: &[&str], unlock: 
 
     // Stopping one that's ended touches nothing, and the pool still works.
     let late = Stop::new(session.clone());
-    let rows =
-        browse::page(&session, &info.table, &shape, 0, 5, Some(&late)).await.unwrap();
+    let rows = browse::page(&session, &info.table, &shape, 0, 5, Some(&late)).await.unwrap();
     assert_eq!(rows.len(), 2);
     late.ask().await.unwrap();
-    assert_eq!(
-        browse::page(&session, &info.table, &shape, 0, 5, None).await.unwrap().len(),
-        2
-    );
+    assert_eq!(browse::page(&session, &info.table, &shape, 0, 5, None).await.unwrap().len(), 2);
 
     // A filtered page reads in a transaction of its own: stopping it ends that too,
     // so its connections carry on, more of them than the pool holds.
@@ -2549,7 +2565,10 @@ async fn changes_in_place(var: &str, driver: Driver) {
     eprintln!("{sql:#?}");
     match d {
         Dialect::Postgres => {
-            assert!(sql.iter().any(|q| q.contains("RENAME CONSTRAINT \"ottosql_edits_mrr_check\"")), "{sql:?}");
+            assert!(
+                sql.iter().any(|q| q.contains("RENAME CONSTRAINT \"ottosql_edits_mrr_check\"")),
+                "{sql:?}"
+            );
             assert!(sql.iter().any(|q| q.ends_with("WHERE (deleted_at IS NULL)")), "{sql:?}");
         }
         _ => {
@@ -2573,7 +2592,8 @@ async fn changes_in_place(var: &str, driver: Driver) {
     assert_eq!(after.foreign_keys[0].on_delete, "CASCADE");
     let names: Vec<Option<&str>> = after.checks.iter().map(|c| c.name.as_deref()).collect();
     assert!(
-        names.contains(&Some("ottosql_edits_mrr_positive")) && !names.contains(&Some("ottosql_edits_mrr_check")),
+        names.contains(&Some("ottosql_edits_mrr_positive"))
+            && !names.contains(&Some("ottosql_edits_mrr_check")),
         "{names:?}"
     );
     run("DROP TABLE ottosql_edits").await.unwrap();
@@ -2622,7 +2642,9 @@ async fn read_only_on_a_server(
         let session = session.clone();
         async move { run(session, sql).await.unwrap_or_else(|e| panic!("{sql}: {e:?}")) }
     };
-    let rows = || async { raw("SELECT count(*) FROM ottosql_ro_rows").await.rows[0][0].as_deref().map(str::to_owned) };
+    let rows = || async {
+        raw("SELECT count(*) FROM ottosql_ro_rows").await.rows[0][0].as_deref().map(str::to_owned)
+    };
 
     raw("DROP FUNCTION IF EXISTS ottosql_ro_wipe").await;
     raw("DROP FUNCTION IF EXISTS ottosql_ro_flip").await;
@@ -2678,11 +2700,9 @@ async fn read_only_on_a_server(
         let (reader, table, shape, view) = (&reader, &table, &shape, &view);
         async move { browse::filtered_page(reader, table, shape, &view(filter, order), 0, 5, None).await }
     };
-    for (filter, order) in [
-        ("ottosql_ro_wipe() = 1", ""),
-        ("id IN (SELECT ottosql_ro_wipe())", ""),
-        ("", "ottosql_ro_wipe()"),
-    ] {
+    for (filter, order) in
+        [("ottosql_ro_wipe() = 1", ""), ("id IN (SELECT ottosql_ro_wipe())", ""), ("", "ottosql_ro_wipe()")]
+    {
         assert!(page(filter, order).await.is_err(), "{filter} {order}");
         assert_eq!(rows().await, three);
     }
@@ -2784,16 +2804,25 @@ async fn export_round_trip(var: &str, driver: Driver, schema: &str, columns: &st
         run(format!("CREATE TABLE {name} ({columns})")).await;
     }
     let long = "it's a \\ path, \"quoted\"\n".repeat(200);
-    run(format!("INSERT INTO ottosql_exp VALUES {}", values.replace("LONG", &long.replace('\\', if driver != Driver::Postgres { "\\\\" } else { "\\" }).replace('\'', "''")))).await;
+    run(format!(
+        "INSERT INTO ottosql_exp VALUES {}",
+        values.replace(
+            "LONG",
+            &long.replace('\\', if driver != Driver::Postgres { "\\\\" } else { "\\" }).replace('\'', "''")
+        )
+    ))
+    .await;
 
     let reader = session.read_only();
     let stop = db::stop::Stop::new(reader.as_session().clone());
-    let table = |name: &str| TableRef { schema: Some(schema.to_owned()), name: name.to_owned(), is_view: false };
+    let table =
+        |name: &str| TableRef { schema: Some(schema.to_owned()), name: name.to_owned(), is_view: false };
     let whole = |name: &str| {
         let (session, reader, stop, table) = (session.clone(), reader.clone(), stop.clone(), table(name));
         async move {
             let shape = db::browse::shape(&session, &table, None).await.unwrap();
-            let rows = Rows::Table { table, shape: shape.clone(), view: Default::default(), offset: 0, limit: None };
+            let rows =
+                Rows::Table { table, shape: shape.clone(), view: Default::default(), offset: 0, limit: None };
             let mut got = Vec::new();
             read(&reader, &rows, &stop, |row| {
                 got.push(row);
@@ -2809,8 +2838,11 @@ async fn export_round_trip(var: &str, driver: Driver, schema: &str, columns: &st
     assert!(rows.iter().flatten().flatten().any(|v| v == &long), "the long value whole");
 
     let d = session.dialect();
-    let columns: Vec<Column> =
-        shape.columns.iter().map(|c| Column { name: c.name.clone(), kind: Kind::of(&c.type_name, c.is_binary()) }).collect();
+    let columns: Vec<Column> = shape
+        .columns
+        .iter()
+        .map(|c| Column { name: c.name.clone(), kind: Kind::of(&c.type_name, c.is_binary()) })
+        .collect();
     let into = db::browse::TableRef { schema: None, name: "ottosql_exp_copy".into(), is_view: false };
     let options = Options { format: Format::Sql, into: d.identifier(&into.name), ..Default::default() };
     let sql = to_text(&options, d, &columns, &rows);
@@ -2929,7 +2961,8 @@ async fn import_on_a_server(var: &str, driver: Driver, schema: &str, id: &str) {
     .await;
     run("INSERT INTO ottosql_imp (email, plan, mrr) VALUES ('grace@mail.dev', 'growth', 149)".into()).await;
 
-    let table = |name: &str| TableRef { schema: Some(schema.to_owned()), name: name.to_owned(), is_view: false };
+    let table =
+        |name: &str| TableRef { schema: Some(schema.to_owned()), name: name.to_owned(), is_view: false };
     let reader = session.read_only();
     let asked = vec![vec!["growth".to_owned()], vec!["premium".to_owned()], vec!["it's".to_owned()]];
     let found = present(&reader, &table("ottosql_imp_plans"), &["name".into()], &asked).await.unwrap();
@@ -2949,18 +2982,19 @@ async fn import_on_a_server(var: &str, driver: Driver, schema: &str, id: &str) {
             .map(|(n, e, p, m)| (*n, vec![Some(e.to_string()), Some(p.to_string()), Some(m.to_string())]))
             .collect(),
     };
-    let count = || {
-        async move {
-            let out = run("SELECT count(*) FROM ottosql_imp".into()).await;
-            out.rows[0][0].as_deref().unwrap_or_default().to_owned()
-        }
+    let count = || async move {
+        let out = run("SELECT count(*) FROM ottosql_imp".into()).await;
+        out.rows[0][0].as_deref().unwrap_or_default().to_owned()
     };
     let go = AtomicBool::new(false);
     // The server refuses row 3 (its CHECK) and row 4 (its key): nothing is kept, and each is named.
-    for (bad, why) in [((3, "b@x.io", "starter", "-1"), "check"), ((3, "b@x.io", "premium", "1"), "foreign key")] {
-        let refused = write(&session, &load(Conflict::Stop, &[(2, "a@x.io", "growth", "10"), bad]), &go, |_| {})
-            .await
-            .unwrap_err();
+    for (bad, why) in
+        [((3, "b@x.io", "starter", "-1"), "check"), ((3, "b@x.io", "premium", "1"), "foreign key")]
+    {
+        let refused =
+            write(&session, &load(Conflict::Stop, &[(2, "a@x.io", "growth", "10"), bad]), &go, |_| {})
+                .await
+                .unwrap_err();
         assert_eq!(refused.row, Some(3), "{why}: {refused:?}");
         assert_eq!(count().await, "1", "{why}: a@x.io went too");
     }
@@ -2980,7 +3014,8 @@ async fn import_on_a_server(var: &str, driver: Driver, schema: &str, id: &str) {
     let mut fresh = load(Conflict::Stop, &[(2, "x@y.z", "growth", "1.5")]);
     fresh.table = TableRef { schema: None, name: "ottosql_imp_new".into(), is_view: false };
     fresh.key.clear();
-    fresh.create = Some("CREATE TABLE ottosql_imp_new (email varchar(255), plan varchar(40), mrr numeric(10,2))".into());
+    fresh.create =
+        Some("CREATE TABLE ottosql_imp_new (email varchar(255), plan varchar(40), mrr numeric(10,2))".into());
     assert_eq!(write(&session, &fresh, &go, |_| {}).await.unwrap(), 1);
     let out = run("SELECT email, mrr FROM ottosql_imp_new".into()).await;
     assert_eq!(out.rows[0][1].as_deref(), Some("1.50"));
@@ -3000,12 +3035,24 @@ async fn postgres_imports_all_or_nothing() {
 
 #[tokio::test]
 async fn mysql_imports_all_or_nothing() {
-    import_on_a_server("OTTOSQL_TEST_MYSQL", Driver::Mysql, "dbsql_test", "id int AUTO_INCREMENT PRIMARY KEY").await;
+    import_on_a_server(
+        "OTTOSQL_TEST_MYSQL",
+        Driver::Mysql,
+        "dbsql_test",
+        "id int AUTO_INCREMENT PRIMARY KEY",
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn mariadb_imports_all_or_nothing() {
-    import_on_a_server("OTTOSQL_TEST_MARIADB", Driver::Mariadb, "dbsql_test", "id int AUTO_INCREMENT PRIMARY KEY").await;
+    import_on_a_server(
+        "OTTOSQL_TEST_MARIADB",
+        Driver::Mariadb,
+        "dbsql_test",
+        "id int AUTO_INCREMENT PRIMARY KEY",
+    )
+    .await;
 }
 
 /// Runs each statement of `sql` as the query tab splits it, on one connection,

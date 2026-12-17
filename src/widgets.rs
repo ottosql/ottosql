@@ -498,7 +498,12 @@ pub fn menu_width(ui: &mut Ui) {
 
 /// A tooltip for something with a shortcut: what it is and its key on the first
 /// row, and anything more to say below.
-pub fn key_tip<'a>(p: &'a Palette, title: &'a str, key: &'a str, more: Option<&'a str>) -> impl FnOnce(&mut Ui) + 'a {
+pub fn key_tip<'a>(
+    p: &'a Palette,
+    title: &'a str,
+    key: &'a str,
+    more: Option<&'a str>,
+) -> impl FnOnce(&mut Ui) + 'a {
     move |ui| {
         let format = |font_id, color| TextFormat { font_id, color, ..Default::default() };
         let mut first = LayoutJob::default();

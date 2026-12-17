@@ -6,9 +6,9 @@
 mod common;
 
 use common::*;
-use ottosql::model::Driver;
 use egui::{Event, Key, Modifiers, Role, Theme, accesskit::Toggled};
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::model::Driver;
 
 /// The test server's connection and password, when writing to it is allowed.
 fn writable_postgres() -> Option<(ottosql::model::ConnectionConfig, String)> {
@@ -784,10 +784,15 @@ fn postgres_foreign_keys_through_their_editor() {
         app.get_by_label("Key name").rect(),
     );
     assert!(row.bottom() <= name.top(), "{row:?} {name:?}");
-    assert_eq!(app.get_by_label("Key name").accesskit_node().value().as_deref(), Some("ottosql_fk_link_topic_fkey"));
+    assert_eq!(
+        app.get_by_label("Key name").accesskit_node().value().as_deref(),
+        Some("ottosql_fk_link_topic_fkey")
+    );
     assert!(drew(&app, "Deleting an ottosql_fk_topic row also deletes the rows here that point at it."));
     // The server's own names for its types, shortened as the grid's headers are.
-    wait_until(&mut app, "the target's type", |a| painted(a).iter().filter(|(t, ..)| t == "int4").count() >= 1);
+    wait_until(&mut app, "the target's type", |a| {
+        painted(a).iter().filter(|(t, ..)| t == "int4").count() >= 1
+    });
     choose_in(&mut app, "On delete", "SET NULL");
     assert!(drew(&app, "Deleting an ottosql_fk_topic row sets topic_id to NULL here."));
     app.get_by_label("Key name").focus();
@@ -819,7 +824,10 @@ fn postgres_foreign_keys_through_their_editor() {
     add_key(&mut app);
     point_at(&mut app, "ottosql_fk_other.ottosql_fk_far");
     assert!(app.query_by_label("What ottosql_fk_far_id points at").is_some());
-    assert!(drew(&app, "An ottosql_fk_other.ottosql_fk_far row can't be deleted while rows here point at it."));
+    assert!(drew(
+        &app,
+        "An ottosql_fk_other.ottosql_fk_far row can't be deleted while rows here point at it."
+    ));
     commit_key(&mut app, "Add key");
     assert_eq!(
         def("ottosql_fk_link_ottosql_fk_far_id_fkey"),
@@ -968,7 +976,8 @@ fn foreign_keys_through_their_editor_on(var: &str) {
     assert_eq!(rule(name), "CASCADE NO ACTION");
 
     // Changing it, under its row. MySQL made an index by the same name: the key's row comes after.
-    let key_row = |app: &WorkspaceApp| app.query_all_by_role_and_label(Role::Row, name).last().unwrap().rect();
+    let key_row =
+        |app: &WorkspaceApp| app.query_all_by_role_and_label(Role::Row, name).last().unwrap().rect();
     assert_eq!(app.query_all_by_role_and_label(Role::Row, name).count(), 2);
     app.query_all_by_role_and_label(Role::Row, name).last().unwrap().focus();
     app.run_ok();
@@ -1027,8 +1036,10 @@ fn postgres_indexes_through_their_editor() {
     app.run_ok();
     app.key_press(Key::Enter);
     app.run_ok();
-    let (row, name) =
-        (app.get_by_role_and_label(Role::Row, "ottosql_ix_t_c_idx").rect(), app.get_by_label("Index name").rect());
+    let (row, name) = (
+        app.get_by_role_and_label(Role::Row, "ottosql_ix_t_c_idx").rect(),
+        app.get_by_label("Index name").rect(),
+    );
     assert!(row.bottom() <= name.top(), "{row:?} {name:?}");
     choose_in(&mut app, "Method", "brin");
     app.get_by_role_and_label(Role::Button, "Add a condition").click();
@@ -1042,7 +1053,8 @@ fn postgres_indexes_through_their_editor() {
     );
     // The usual method steps back; another stands out.
     let cells = painted(&app);
-    let color = |text: &str| cells.iter().find(|(t, ..)| t == text).unwrap_or_else(|| panic!("{text}")).1.color;
+    let color =
+        |text: &str| cells.iter().find(|(t, ..)| t == text).unwrap_or_else(|| panic!("{text}")).1.color;
     assert_ne!(color("btree"), color("brin"));
     assert!(drew(&app, "WHERE c IS NOT NULL"));
 
@@ -1361,7 +1373,11 @@ fn sections_as_tabs(app: &mut WorkspaceApp, table: &str) {
     app.get_by_role_and_label(Role::RadioButton, "Tabs").click();
     app.run_ok();
     let says = |app: &WorkspaceApp, tab: &str| {
-        app.get_by_role_and_label(Role::Tab, tab).accesskit_node().description().unwrap_or_default().to_owned()
+        app.get_by_role_and_label(Role::Tab, tab)
+            .accesskit_node()
+            .description()
+            .unwrap_or_default()
+            .to_owned()
     };
     assert_eq!(says(app, "Columns"), "3");
     assert_eq!(says(app, "Foreign keys"), "0");
@@ -1384,8 +1400,7 @@ fn sections_as_tabs(app: &mut WorkspaceApp, table: &str) {
     app.key_press_modifiers(Modifiers::COMMAND, Key::S);
     wait_for(app, "Committed");
     wait_until(app, "the table read again", |a| {
-        a.query_by_role_and_label(Role::Button, "Add a column").is_some()
-            && says(a, "Checks") == "1"
+        a.query_by_role_and_label(Role::Button, "Add a column").is_some() && says(a, "Checks") == "1"
     });
 }
 
@@ -1398,7 +1413,9 @@ fn postgres_sections_as_tabs() {
     );
     let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1800.0, 1000.0));
     sections_as_tabs(&mut app, "ottosql_tabs_t");
-    let found = pg_scalar("SELECT count(*) FROM pg_constraint WHERE conrelid = 'ottosql_tabs_t'::regclass AND contype = 'c'");
+    let found = pg_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'ottosql_tabs_t'::regclass AND contype = 'c'",
+    );
     assert_eq!(found, 1);
     run_sql("DROP TABLE ottosql_tabs_t;");
 }
@@ -1465,7 +1482,8 @@ fn postgres_checks_through_their_editor() {
     app.run_ok();
     app.key_press(Key::Enter);
     app.run_ok();
-    let (row, field) = (app.get_by_role_and_label(Role::Row, name).rect(), app.get_by_label("Expression").rect());
+    let (row, field) =
+        (app.get_by_role_and_label(Role::Row, name).rect(), app.get_by_label("Expression").rect());
     assert!(row.bottom() <= field.top(), "{row:?} {field:?}");
     run_sql("DROP TABLE ottosql_ck_t;");
 }

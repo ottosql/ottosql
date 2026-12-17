@@ -680,8 +680,12 @@ pub fn show(
                     let area =
                         Rect::from_center_size(pos2(rect.right() - 23.0, rect.center().y), vec2(34.0, 18.0));
                     let key = widgets::shortcut_label(ui.ctx(), &SET_NULL);
-                    null_button(ui, p, area, id.with("null"))
-                        .on_hover_ui(widgets::key_tip(p, "Set to NULL", &key, None))
+                    null_button(ui, p, area, id.with("null")).on_hover_ui(widgets::key_tip(
+                        p,
+                        "Set to NULL",
+                        &key,
+                        None,
+                    ))
                 });
                 if let Some(null) = &null {
                     null.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, "Set to NULL"));
@@ -849,12 +853,7 @@ fn open_cell(state: &mut GridState, source: &dyn GridSource, cell: Cell, output:
 }
 
 /// The right-click menu: what the keys do, for the cell or rows under it.
-fn context_menu(
-    ui: &mut Ui,
-    state: &mut GridState,
-    source: &mut dyn GridSource,
-    output: &mut GridOutput,
-) {
+fn context_menu(ui: &mut Ui, state: &mut GridState, source: &mut dyn GridSource, output: &mut GridOutput) {
     let ctx = ui.ctx().clone();
     let key = |s: &KeyboardShortcut| widgets::shortcut_label(&ctx, s);
     let enter = widgets::enter_key(&ctx);

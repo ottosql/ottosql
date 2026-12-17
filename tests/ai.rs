@@ -8,12 +8,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use common::*;
+use egui::{Key, Modifiers, Role, Theme};
+use egui_kittest::kittest::{NodeT, Queryable};
 use ottosql::ai::{self, Api, ApiKeys, Provider, Service};
 use ottosql::model::Environment;
 use ottosql::settings;
 use ottosql::workspace::Action;
-use egui::{Key, Modifiers, Role, Theme};
-use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
 /// A provider's API on a local port: each request gets the next answer, as
@@ -1802,7 +1802,9 @@ fn a_value_that_s_there_or_none_at_all_shows_nothing_new() {
     for (at, words) in ["not on scale", "paying a lot", "by a column", "biggest first"].iter().enumerate() {
         describe(&mut app, words);
         wait_until(&mut app, "the answer", |a| {
-            a.state().workspace.is_some() && api.seen.lock().unwrap().len() > at && is_painted(a, "Written in the bar above")
+            a.state().workspace.is_some()
+                && api.seen.lock().unwrap().len() > at
+                && is_painted(a, "Written in the bar above")
         });
         assert!(!is_painted(&app, "No row in"), "{words}");
         assert!(!is_painted(&app, "Stored values:"), "{words}");
@@ -1884,10 +1886,8 @@ fn a_warning_goes_once_the_filter_changes_or_the_panel_closes() {
 #[test]
 fn what_the_lookups_find_doesn_t_go_to_the_ai() {
     let (_fx, mut app) = shop_customers_panel();
-    let api = fake_api(vec![
-        claude(r#"{"where": "plan = 'premium'"}"#),
-        claude(r#"{"where": "plan = 'gold'"}"#),
-    ]);
+    let api =
+        fake_api(vec![claude(r#"{"where": "plan = 'premium'"}"#), claude(r#"{"where": "plan = 'gold'"}"#)]);
     set_up(&mut app, &api);
     describe(&mut app, "on premium");
     wait_for(&mut app, "No row in customers has plan 'premium'");
@@ -1940,7 +1940,9 @@ fn asking_changes_nothing_and_no_row_reaches_the_ai() {
     assert_eq!(std::fs::read(&db).unwrap(), before, "the file is as it was");
 
     let mut cells = Vec::new();
-    for table in sqlite_column(&db, "SELECT name FROM sqlite_schema WHERE type = 'table'").into_iter().flatten() {
+    for table in
+        sqlite_column(&db, "SELECT name FROM sqlite_schema WHERE type = 'table'").into_iter().flatten()
+    {
         let columns = sqlite_column(&db, &format!("SELECT name FROM pragma_table_info('{table}')"));
         for column in columns.into_iter().flatten() {
             let held = sqlite_column(&db, &format!("SELECT CAST(\"{column}\" AS TEXT) FROM {table}"));
@@ -1998,7 +2000,9 @@ fn render_value_check() {
             a.query_by_role_and_label(Role::ListBoxOption, "customers").is_some()
         });
         let api = fake_api(vec![
-            claude(r#"{"where": "plan NOT IN (SELECT name FROM plans WHERE lower(name) = lower('premium'))"}"#),
+            claude(
+                r#"{"where": "plan NOT IN (SELECT name FROM plans WHERE lower(name) = lower('premium'))"}"#,
+            ),
             claude(r#"{"where": "lower(name) IN (lower('grace'), lower('alan'))"}"#),
         ]);
         set_up(&mut app, &api);

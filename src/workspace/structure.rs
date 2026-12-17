@@ -14,8 +14,8 @@ use std::sync::Arc;
 use egui::emath::GuiRounding;
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextWrapping};
 use egui::{
-    Align, Align2, Color32, CursorIcon, FontId, Frame, Galley, Id, Key, Layout, Margin, Modifiers, Panel, Rect,
-    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextFormat, Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, CursorIcon, FontId, Frame, Galley, Id, Key, Layout, Margin, Modifiers, Panel,
+    Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextFormat, Ui, WidgetInfo, pos2, vec2,
 };
 
 use crate::db::alter::{self, Alter, ColumnRef, Finding, Level, Mark, Probe};
@@ -853,12 +853,13 @@ fn section_tabs(
     let laid: Vec<_> = sections_of(s, a)
         .iter()
         .map(|&section| {
-            let name = ui.painter().layout_no_wrap(section.title().to_owned(), sans(12.5), Color32::PLACEHOLDER);
+            let name =
+                ui.painter().layout_no_wrap(section.title().to_owned(), sans(12.5), Color32::PLACEHOLDER);
             let count = section.count(s, a);
-            let digits = (count > 0).then(|| {
-                ui.painter().layout_no_wrap(count.to_string(), sans(11.5), Color32::PLACEHOLDER)
-            });
-            let wide = TAB_PAD * 2.0 + name.size().x + digits.as_ref().map_or(0.0, |d| COUNT_GAP + d.size().x);
+            let digits = (count > 0)
+                .then(|| ui.painter().layout_no_wrap(count.to_string(), sans(11.5), Color32::PLACEHOLDER));
+            let wide =
+                TAB_PAD * 2.0 + name.size().x + digits.as_ref().map_or(0.0, |d| COUNT_GAP + d.size().x);
             if x > LEFT && x + wide > end {
                 x = LEFT;
                 row += 1.0;
@@ -1238,7 +1239,8 @@ impl Fonts {
     /// An index's columns, with the rows it covers, when not all, stepping back.
     fn index_columns(&self, columns: String, condition: Option<&str>, p: &Palette) -> Vec<Part> {
         let mut parts = vec![Part::Clipped(columns, self.text.clone(), p.fg, 320.0)];
-        parts.extend(condition.map(|c| Part::Clipped(format!("WHERE {c}"), self.sql.clone(), p.faint, 320.0)));
+        parts
+            .extend(condition.map(|c| Part::Clipped(format!("WHERE {c}"), self.sql.clone(), p.faint, 320.0)));
         parts
     }
 
@@ -1447,10 +1449,17 @@ fn rows(
                             n.condition.clone(),
                             n.unique,
                             // The usual method unless another was picked.
-                            method(n.method.as_deref())
-                                .or_else(|| x.method.as_ref().map(|_| dialect.usual_index_method().to_owned())),
+                            method(n.method.as_deref()).or_else(|| {
+                                x.method.as_ref().map(|_| dialect.usual_index_method().to_owned())
+                            }),
                         ),
-                        None => (x.name.clone(), x.columns.clone(), x.condition.clone(), x.unique, x.method.clone()),
+                        None => (
+                            x.name.clone(),
+                            x.columns.clone(),
+                            x.condition.clone(),
+                            x.unique,
+                            x.method.clone(),
+                        ),
                     };
                     let columns = index_text(&shown, condition.as_deref());
                     let kind = match x.kind {
@@ -1758,7 +1767,10 @@ fn rows(
                 // a tab of its own (proposal 24).
                 let does = match (&t.function, t.action.strip_prefix("runs ")) {
                     (Some(function), Some(name)) => {
-                        vec![f.soft("runs", p), Part::Link(name.to_owned(), Event::Function(function.clone()))]
+                        vec![
+                            f.soft("runs", p),
+                            Part::Link(name.to_owned(), Event::Function(function.clone())),
+                        ]
                     }
                     _ => vec![Part::Clipped(t.action.clone(), f.sql.clone(), p.muted, 380.0)],
                 };
@@ -3093,7 +3105,11 @@ fn sort_order(ui: &mut Ui, p: &Palette, name: Option<&str>, down: bool, width: f
     let word = if down { "descending" } else { "ascending" };
     let at = pos2(rect.left() + SORT_ARROW, rect.center().y);
     ui.painter().text(at, Align2::LEFT_CENTER, word, sans(12.0), color);
-    response.on_hover_text(if down { "Descending: click for ascending" } else { "Ascending: click for descending" })
+    response.on_hover_text(if down {
+        "Descending: click for ascending"
+    } else {
+        "Ascending: click for descending"
+    })
 }
 
 /// An arrow, drawn: up for ascending, down for descending.
@@ -3279,7 +3295,8 @@ fn draft_ui(
                                     let on = draft.method.eq_ignore_ascii_case(m)
                                         || (draft.method.is_empty() && m == usual);
                                     if ui.selectable_label(on, *m).clicked() {
-                                        draft.method = if m == usual { String::new() } else { (*m).to_owned() };
+                                        draft.method =
+                                            if m == usual { String::new() } else { (*m).to_owned() };
                                     }
                                 }
                             });
@@ -3288,7 +3305,10 @@ fn draft_ui(
                 }
                 // The rows it covers, when not all: a link beside them until it's
                 // wanted, so no room goes on it, where the database has them.
-                if staging.can.index_conditions && !draft.show_condition && widgets::link(ui, p, "Add a condition") {
+                if staging.can.index_conditions
+                    && !draft.show_condition
+                    && widgets::link(ui, p, "Add a condition")
+                {
                     draft.show_condition = true;
                     draft.focus_condition = true;
                 }
@@ -3534,8 +3554,7 @@ fn key_draft_ui(
 
     // As wide as the widest they could show, so nothing moves as they're picked.
     let combo_font = egui::TextStyle::Body.resolve(ui.style());
-    let types_here: Vec<String> =
-        live.iter().filter_map(|(c, _)| type_now(a, s, dialect, c)).collect();
+    let types_here: Vec<String> = live.iter().filter_map(|(c, _)| type_now(a, s, dialect, c)).collect();
     let types_there: Vec<String> = offered.iter().map(|(_, t)| dialect.type_label(t)).collect();
     let rule_width = widest(ui, &combo_font, alter::RULES.iter().copied()) + combo_room(ui);
     let type_here_width = widest(ui, &f.sql, types_here.iter().map(String::as_str));
@@ -3589,13 +3608,12 @@ fn key_draft_ui(
                 {
                     let named = format!("{}_id", t.table.name);
                     let linked = s.foreign_keys.iter().any(|k| {
-                        k.target == t.table && matches!(k.columns.as_slice(), [c] if c.eq_ignore_ascii_case(&named))
+                        k.target == t.table
+                            && matches!(k.columns.as_slice(), [c] if c.eq_ignore_ascii_case(&named))
                     });
                     if !linked {
-                        *slot = live
-                            .iter()
-                            .find(|(_, n)| n.eq_ignore_ascii_case(&named))
-                            .map(|(c, _)| c.clone());
+                        *slot =
+                            live.iter().find(|(_, n)| n.eq_ignore_ascii_case(&named)).map(|(c, _)| c.clone());
                     }
                 }
                 draft.target = Some(t);
@@ -3628,7 +3646,8 @@ fn key_draft_ui(
                 let type_color = if bad { p.err } else { p.faint };
                 let about = name.clone().unwrap_or_else(|| format!("column {}", n + 1));
                 let from = |ui: &mut Ui, column: &mut Option<ColumnRef>| {
-                    let combo = column_combo(ui, p, "key", staging.table, n, from_width, column, &live, &in_use);
+                    let combo =
+                        column_combo(ui, p, "key", staging.table, n, from_width, column, &live, &in_use);
                     let type_here = column.as_ref().and_then(|c| type_now(a, s, dialect, c));
                     type_inside(ui, f, combo.rect, type_here, type_color);
                 };
@@ -3642,7 +3661,8 @@ fn key_draft_ui(
                         (Some(_), Some(_)) if offered.is_empty() => Some("none"),
                         _ => None,
                     };
-                    let type_there = offered.iter().find(|(c, _)| c == to).map(|(_, t)| dialect.type_label(t));
+                    let type_there =
+                        offered.iter().find(|(c, _)| c == to).map(|(_, t)| dialect.type_label(t));
                     ui.add_enabled_ui(waiting.is_none(), |ui| {
                         let shown = match waiting {
                             Some(words) => words.to_owned(),
@@ -3886,7 +3906,11 @@ fn rules_say(
             vec![piece(format!("Deleting {a} ")), name(), piece(format!(" row sets {them} to NULL here."))]
         }
         "SET DEFAULT" => {
-            vec![piece(format!("Deleting {a} ")), name(), piece(format!(" row sets {them} to {default} here."))]
+            vec![
+                piece(format!("Deleting {a} ")),
+                name(),
+                piece(format!(" row sets {them} to {default} here.")),
+            ]
         }
         _ => vec![
             piece(format!("{big_a} ")),
@@ -3984,7 +4008,10 @@ fn check_draft_ui(
                     draft.cursor = Some((a.min(b).into(), a.max(b).into()));
                 }
                 // (A box of several lines leaves Enter alone, now that it isn't its new line.)
-                if expression.has_focus() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) && ready {
+                if expression.has_focus()
+                    && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
+                    && ready
+                {
                     add = true;
                 }
                 // A column a click away, which goes in where the cursor was.

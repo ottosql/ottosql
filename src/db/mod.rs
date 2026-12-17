@@ -416,15 +416,16 @@ async fn bounded<T>(
 
 fn pg_options(cfg: &ConnectionConfig, password: Option<&str>) -> PgConnectOptions {
     let s = &cfg.server;
-    let mut opts = PgConnectOptions::new_without_pgpass().port(s.port).application_name(crate::APP_NAME).ssl_mode(
-        match s.pg_ssl {
+    let mut opts = PgConnectOptions::new_without_pgpass()
+        .port(s.port)
+        .application_name(crate::APP_NAME)
+        .ssl_mode(match s.pg_ssl {
             PgSsl::Disable => PgSslMode::Disable,
             PgSsl::Prefer => PgSslMode::Prefer,
             PgSsl::Require => PgSslMode::Require,
             PgSsl::VerifyCa => PgSslMode::VerifyCa,
             PgSsl::VerifyFull => PgSslMode::VerifyFull,
-        },
-    );
+        });
     // A host starting with '/' is a Unix socket directory, as in libpq.
     opts = if s.host.starts_with('/') { opts.socket(&s.host) } else { opts.host(&s.host) };
     if !s.user.is_empty() {

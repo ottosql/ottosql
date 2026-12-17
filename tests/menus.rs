@@ -9,15 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use common::*;
-use ottosql::menu::{self, Command, Entry, MenuState};
-use ottosql::model::Environment;
-use ottosql::workspace::Action;
 use egui::accesskit::Toggled;
 use egui::os::OperatingSystem;
 use egui::{
     Event, Key, KeyboardShortcut, Modifiers, OutputCommand, Role, Theme, ViewportCommand, ViewportId,
 };
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::menu::{self, Command, Entry, MenuState};
+use ottosql::model::Environment;
+use ottosql::workspace::Action;
 
 fn shop() -> (Fixture, PathBuf, WorkspaceApp) {
     let fx = Fixture::new();
@@ -717,7 +717,10 @@ fn the_strip_says_the_tab_keys_for_this_system() {
     connect(&mut app);
     open_menu(&mut app, "Window");
     let next = app.get_by_role_and_label(Role::Button, "Next Tab");
-    assert_eq!(next.accesskit_node().data().keyboard_shortcut().map(str::to_owned), Some(expected_next_tab()));
+    assert_eq!(
+        next.accesskit_node().data().keyboard_shortcut().map(str::to_owned),
+        Some(expected_next_tab())
+    );
 }
 
 /// What the key reads as here: tests run on macOS as often as not, and the key follows the build.
@@ -779,7 +782,9 @@ fn file_holds_settings_and_help_holds_about_on_the_strip() {
 
     open_menu(&mut app, "File");
     app.get_by_role_and_label(Role::Button, "Settings…").click();
-    wait_until(&mut app, "the Settings window", |a| a.query_all_by_label_contains("Appearance").next().is_some());
+    wait_until(&mut app, "the Settings window", |a| {
+        a.query_all_by_label_contains("Appearance").next().is_some()
+    });
 }
 
 /// macOS's Quit is the app's own item, so it asks about staged edits as
@@ -825,7 +830,8 @@ fn render_the_strip() {
         let mut app = fx.harness_with(theme, OperatingSystem::Windows, 2.0);
         app.get_by_label("Connect").click();
         wait_until(&mut app, "a data window", |a| {
-            a.state().window_count() == 1 && a.query_by_role_and_label(Role::ListBoxOption, "customers").is_some()
+            a.state().window_count() == 1
+                && a.query_by_role_and_label(Role::ListBoxOption, "customers").is_some()
         });
         double_click(&mut app, Role::ListBoxOption, "customers");
         wait_until(&mut app, "the grid", |a| a.query_by_role_and_label(Role::Grid, "customers").is_some());

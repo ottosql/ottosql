@@ -6,11 +6,11 @@
 
 use std::time::{Duration, Instant};
 
-use ottosql::editor::{Link, Run, SchemaIndex, SqlEditor, Target, sql::Dialect};
-use ottosql::theme::Palette;
 use egui::{Event, Key, Modifiers, Role, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use ottosql::editor::{Link, Run, SchemaIndex, SqlEditor, Target, sql::Dialect};
+use ottosql::theme::Palette;
 
 struct EditorApp {
     editor: SqlEditor,

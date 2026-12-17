@@ -87,8 +87,7 @@ async fn a_page_stops_and_the_pool_carries_on() {
     // More fetches than the pool has connections, so each one is shown to be fine.
     for _ in 0..8 {
         let again = Stop::new(session.clone());
-        let rows =
-            browse::page(&session, &plain, &shape, 0, 5, Some(&again)).await.unwrap();
+        let rows = browse::page(&session, &plain, &shape, 0, 5, Some(&again)).await.unwrap();
         assert_eq!(rows.len(), 2);
     }
 
