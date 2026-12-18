@@ -578,3 +578,131 @@ pub fn connect(app: &mut App) {
         a.state().window_count() == 1 && a.query_by_role_and_label(Role::ListBoxOption, "customers").is_some()
     });
 }
+
+/// A TCP proxy in front of a server, for tests of a connection that drops.
+/// [`Proxy::freeze`] stops passing anything on the connections already made,
+/// without closing them, as a laptop asleep or a VPN switched leaves them;
+/// connections made after go through. [`Proxy::cut`] closes them, as a server
+/// restarting does, and [`Proxy::refuse`] turns new ones away, as one that's
+/// down does. Its threads end with the test.
+pub struct Proxy {
+    pub port: u16,
+    /// How many connections it's taken, numbered from 0 as they came.
+    taken: Arc<std::sync::atomic::AtomicU64>,
+    /// Connections numbered below it pass nothing.
+    frozen_below: Arc<std::sync::atomic::AtomicU64>,
+    refusing: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether it's listening: not while it refuses.
+    listening: Arc<std::sync::atomic::AtomicBool>,
+    /// Both ends of every connection passed, to cut.
+    open: Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+}
+
+impl Proxy {
+    pub fn to(host: &str, port: u16) -> Self {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy = Self {
+            port: listener.local_addr().unwrap().port(),
+            taken: Arc::new(AtomicU64::new(0)),
+            frozen_below: Arc::new(AtomicU64::new(0)),
+            refusing: Arc::new(AtomicBool::new(false)),
+            listening: Arc::new(AtomicBool::new(true)),
+            open: Arc::default(),
+        };
+        let (counting, frozen, refusing, listens, open, host) = (
+            proxy.taken.clone(),
+            proxy.frozen_below.clone(),
+            proxy.refusing.clone(),
+            proxy.listening.clone(),
+            proxy.open.clone(),
+            host.to_owned(),
+        );
+        let own = proxy.port;
+        listener.set_nonblocking(true).unwrap();
+        std::thread::spawn(move || {
+            let mut listener = Some(listener);
+            loop {
+                // Refusing, it stops listening: connecting is refused, as to a
+                // server that's down (which sqlx's pool keeps trying, unlike a
+                // connection taken and closed). Then it listens again.
+                if refusing.load(Ordering::SeqCst) {
+                    listener = None;
+                    listens.store(false, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                let Some(listening) = &listener else {
+                    match TcpListener::bind(("127.0.0.1", own)) {
+                        Ok(again) => {
+                            again.set_nonblocking(true).unwrap();
+                            listener = Some(again);
+                            listens.store(true, Ordering::SeqCst);
+                        }
+                        Err(_) => std::thread::sleep(Duration::from_millis(5)),
+                    }
+                    continue;
+                };
+                let client = match listening.accept() {
+                    Ok((client, _)) => client,
+                    Err(_) => {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                };
+                client.set_nonblocking(false).unwrap();
+                let number = counting.fetch_add(1, Ordering::SeqCst);
+                let Ok(server) = TcpStream::connect((host.as_str(), port)) else { continue };
+                open.lock().unwrap().extend([client.try_clone().unwrap(), server.try_clone().unwrap()]);
+                let ways = [(client.try_clone().unwrap(), server.try_clone().unwrap()), (server, client)];
+                for (mut from, mut to) in ways {
+                    let frozen = frozen.clone();
+                    std::thread::spawn(move || {
+                        let mut buffer = [0u8; 16 * 1024];
+                        while let Ok(n) = from.read(&mut buffer) {
+                            if n == 0 {
+                                break;
+                            }
+                            // Frozen: what came is held, and the line stays open.
+                            while number < frozen.load(Ordering::SeqCst) {
+                                std::thread::sleep(Duration::from_millis(50));
+                            }
+                            if to.write_all(&buffer[..n]).is_err() {
+                                break;
+                            }
+                        }
+                        let _ = to.shutdown(std::net::Shutdown::Write);
+                    });
+                }
+            }
+        });
+        proxy
+    }
+
+    /// Stops passing anything on every connection made so far.
+    pub fn freeze(&self) {
+        use std::sync::atomic::Ordering;
+        self.frozen_below.store(self.taken.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+
+    /// Closes every connection made so far.
+    pub fn cut(&self) {
+        for stream in self.open.lock().unwrap().drain(..) {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// Turns new connections away, as a server that's down does: they're
+    /// refused, as nothing listens. Or lets them through again, once it's
+    /// listening, so a connection made next gets through.
+    pub fn refuse(&self, refusing: bool) {
+        use std::sync::atomic::Ordering;
+        self.refusing.store(refusing, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_secs(5);
+        while self.listening.load(Ordering::SeqCst) == refusing && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}

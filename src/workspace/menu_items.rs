@@ -42,7 +42,8 @@ impl Workspace {
         s.light(Undo, typing || !self.history.back.is_empty());
         s.light(Redo, typing || !self.history.forward.is_empty());
         let editing = editing || self.new_table_typing();
-        s.light(Commit, staged && !editing && !self.committing);
+        let lost = matches!(self.reach, super::Reach::Lost { .. });
+        s.light(Commit, staged && !editing && !self.committing && !lost);
         s.light(Preview, staged);
         s.light(Discard, staged && !editing);
         let grid = data.map(|t| &t.grid).or_else(|| query.and_then(QueryTab::shown_grid));

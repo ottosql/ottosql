@@ -1,8 +1,8 @@
 //! While fonts are tried out: every piece of text drawn in a color for the
 //! font setting it comes from, overriding the colors the app gives it, to see
 //! which is which. Data table blue, editor green, interface magenta, labels
-//! orange. Off unless switched on in Settings → Appearance; to be hidden or
-//! taken out once the fonts are settled.
+//! orange. Off unless switched on in Settings → Appearance, which offers it
+//! only while `feature_font_debug::ENABLED` is on.
 //!
 //! Text is told apart by its egui family: the interface's sans and semibold
 //! families, its monospaced one (the labels), and the `font:` families of
@@ -25,9 +25,9 @@ fn on_id() -> egui::Id {
     egui::Id::unique("ottosql-font-colors")
 }
 
-/// Whether the switch is on.
+/// Whether the switch is on: never while the app doesn't offer it.
 pub fn on(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(on_id())).unwrap_or(false)
+    crate::feature_font_debug::ENABLED && ctx.data(|d| d.get_temp::<bool>(on_id())).unwrap_or(false)
 }
 
 pub fn set(ctx: &egui::Context, on: bool) {

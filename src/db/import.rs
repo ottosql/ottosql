@@ -290,10 +290,7 @@ fn present_sql(d: Dialect, table: &TableRef, columns: &[String], tuples: &[Vec<S
 }
 
 fn failed(err: sqlx::Error) -> Failure {
-    match err {
-        sqlx::Error::Database(db) => Failure::plain(db.message()),
-        other => Failure::plain(other.to_string()),
-    }
+    Failure::of(&err)
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ use super::{DIM_AFTER, STOP};
 use crate::ai::chat::{Attached, Done, Message, UserMessage};
 use crate::ai::prompt;
 use crate::db::browse::{Row, is_numeric, is_temporal};
+use crate::db::held::Lost;
 use crate::db::query::{Outcome, QueryError};
 use crate::db::stop::Stop;
 use crate::editor::sql::{self, Dialect, Limited};
@@ -300,6 +301,7 @@ impl QueryTab {
             let what = match &step.state {
                 State::Done(outcome) => describe(outcome, step.plan.limit_added),
                 State::Failed(error) if error.is_stopped() => "stopped".to_owned(),
+                State::Failed(error) if error.lost.is_some() => "not run: the connection dropped".to_owned(),
                 State::Failed(error) => format!("failed: {}", error.failure.message),
                 State::Running(started) => format!("running {:.1} s", started.elapsed().as_secs_f32()),
                 State::Waiting | State::Skipped => "not run".to_owned(),
@@ -856,7 +858,10 @@ impl QueryTab {
         if let Some(failed) = run.steps.iter().find(|s| matches!(s.state, State::Failed(_))) {
             let ran = run.steps.iter().filter(|s| matches!(s.state, State::Done(_))).count();
             let stopped = matches!(&failed.state, State::Failed(error) if error.is_stopped());
-            let text = if total > 1 {
+            let lost = matches!(&failed.state, State::Failed(error) if error.lost.is_some());
+            let text = if lost {
+                format!("Not run at line {}", failed.plan.line)
+            } else if total > 1 {
                 format!("{ran} of {total} ran · stopped at line {}", failed.plan.line)
             } else if stopped {
                 format!("Stopped at line {}", failed.plan.line)
@@ -975,8 +980,15 @@ impl QueryTab {
                                 format!(" (line {line}, column {column})")
                             });
                             let title = format!("{}{}", error.failure.message, place.unwrap_or_default());
-                            let colors =
-                                if error.is_stopped() { (p.muted, p.hov) } else { (p.err, p.err_tint) };
+                            // Settings lost are amber: nothing's undone, but what follows may
+                            // run differently; a lost transaction is red, as a failure is.
+                            let colors = if error.is_stopped() {
+                                (p.muted, p.hov)
+                            } else if error.lost == Some(Lost::Settings) {
+                                (p.accent, p.accent_tint)
+                            } else {
+                                (p.err, p.err_tint)
+                            };
                             widgets::banner(ui, colors, &title, error.failure.hint.as_deref());
                             let offer = ai_ready && error.fixable;
                             if at.is_some() || offer || step.fix == Fix::Put {

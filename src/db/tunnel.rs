@@ -327,7 +327,7 @@ fn host_key_failure(host: &str, key: HostKey) -> Failure {
             ),
         )
     };
-    Failure { message, hint: Some(hint), host_key: Some(key) }
+    Failure { message, hint: Some(hint), host_key: Some(key), broken: false }
 }
 
 fn connect_failure(error: &Error, ssh: &SshSettings) -> Failure {

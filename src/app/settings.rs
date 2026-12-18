@@ -427,16 +427,18 @@ impl SettingsState {
             ),
         );
 
-        // While fonts are tried out; to be hidden or taken out after.
-        row(ui, p, "Font colors", |ui| {
-            let text = RichText::new("Color text by the font setting it comes from").font(sans(12.5));
-            changed |= ui.checkbox(&mut self.font_colors, text).changed();
-        });
-        aside(
-            ui,
-            p,
-            "Data table blue, query editor green, interface magenta, labels orange. For trying fonts out.",
-        );
+        // For trying fonts out: offered only while it's switched on in code.
+        if crate::feature_font_debug::ENABLED {
+            row(ui, p, "Font colors", |ui| {
+                let text = RichText::new("Color text by the font setting it comes from").font(sans(12.5));
+                changed |= ui.checkbox(&mut self.font_colors, text).changed();
+            });
+            aside(
+                ui,
+                p,
+                "Data table blue, query editor green, interface magenta, labels orange. For trying fonts out.",
+            );
+        }
 
         ui.add_space(6.0);
         widgets::caps(ui, p, "preview");

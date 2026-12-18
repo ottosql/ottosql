@@ -11,6 +11,7 @@ pub mod app;
 pub mod db;
 pub mod editor;
 pub mod export;
+pub mod feature_font_debug;
 pub mod font_colors;
 pub mod fonts;
 pub mod grid;

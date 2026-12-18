@@ -347,27 +347,30 @@ pub async fn commit(
 }
 
 fn schema_failed(err: sqlx::Error, sql: &str) -> Failure {
-    let message = match &err {
-        sqlx::Error::Database(db) => db.message().to_owned(),
-        other => other.to_string(),
-    };
     let one_line: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-    Failure::new(
-        message,
+    with_hint(
+        &err,
         format!("While running {one_line}. Nothing was committed; your changes are still staged."),
     )
 }
 
-fn failed(err: sqlx::Error, statement: Option<&Statement>) -> Failure {
-    let message = match &err {
-        sqlx::Error::Database(db) => db.message().to_owned(),
-        other => other.to_string(),
+/// The error in its own words (plainly, when the server couldn't be reached,
+/// with how), and what it means for the commit after that.
+fn with_hint(err: &sqlx::Error, hint: String) -> Failure {
+    let failure = Failure::of(err);
+    let hint = match &failure.hint {
+        Some(how) => format!("{how}. {hint}"),
+        None => hint,
     };
+    Failure { hint: Some(hint), ..failure }
+}
+
+fn failed(err: sqlx::Error, statement: Option<&Statement>) -> Failure {
     let hint = match statement {
         Some(s) => format!("While running {} Nothing was committed; your edits are still staged.", s.preview),
         None => "Nothing was committed; your edits are still staged.".to_owned(),
     };
-    Failure::new(message, hint)
+    with_hint(&err, hint)
 }
 
 #[cfg(test)]

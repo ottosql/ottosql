@@ -203,10 +203,7 @@ const MYSQL_KEYS: &str = "\
 const MYSQL_KEYS_END: &str = "AND (constraint_name = 'PRIMARY' OR referenced_table_name IS NOT NULL)";
 
 fn failed(err: sqlx::Error) -> Failure {
-    match err {
-        sqlx::Error::Database(db) => Failure::plain(db.message()),
-        other => Failure::plain(other.to_string()),
-    }
+    Failure::of(&err)
 }
 
 #[cfg(test)]

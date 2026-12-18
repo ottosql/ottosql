@@ -9,6 +9,7 @@ pub mod clause;
 pub mod diagram;
 pub mod dialect;
 pub mod export;
+pub mod held;
 pub mod import;
 pub mod query;
 pub mod routines;
@@ -74,6 +75,10 @@ pub struct Failure {
     pub hint: Option<String>,
     /// The SSH server's key, when it's that that stopped the connection.
     pub host_key: Option<HostKey>,
+    /// The connection failed, not what was asked of it: lost, reset, refused or
+    /// timed out, or ended by the server. A window then checks whether the
+    /// server can still be reached (CONN-15).
+    pub broken: bool,
 }
 
 /// An SSH server's key that isn't the one known for it, to be trusted or not.
@@ -86,12 +91,87 @@ pub struct HostKey {
 
 impl Failure {
     pub fn new(message: impl Into<String>, hint: impl Into<String>) -> Self {
-        Self { message: message.into(), hint: Some(hint.into()), host_key: None }
+        Self { message: message.into(), hint: Some(hint.into()), host_key: None, broken: false }
     }
 
     pub fn plain(message: impl Into<String>) -> Self {
-        Self { message: message.into(), hint: None, host_key: None }
+        Self { message: message.into(), hint: None, host_key: None, broken: false }
     }
+
+    /// A database error in its own words: the server's message, marked broken
+    /// when it ended the connection; or, when the server couldn't be talked to
+    /// at all, said plainly, with how under it (CONN-15).
+    pub(crate) fn of(err: &sqlx::Error) -> Self {
+        match err {
+            sqlx::Error::Database(db) => Self { broken: connection_failed(err), ..Self::plain(db.message()) },
+            other if connection_failed(other) => {
+                Self { broken: true, ..Self::new(UNREACHED, other.to_string()) }
+            }
+            other => Self::plain(other.to_string()),
+        }
+    }
+
+    /// The same failure, marked broken when `err` is the connection's.
+    pub(crate) fn broken_by(self, err: &sqlx::Error) -> Self {
+        Self { broken: connection_failed(err), ..self }
+    }
+}
+
+/// What's said when the server couldn't be talked to at all.
+pub const UNREACHED: &str = "Couldn't reach the server";
+
+/// Whether the connection itself failed rather than the statement: lost,
+/// reset, refused or timed out, or ended by the server (PostgreSQL's and
+/// MySQL's connection errors, 08…; an operator or crash ending PostgreSQL's
+/// session, 57P01–57P03; MySQL or MariaDB shutting down, 1053, or killing it, 1927).
+pub(crate) fn connection_failed(err: &sqlx::Error) -> bool {
+    match err {
+        sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::Protocol(_)
+        | sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed
+        | sqlx::Error::WorkerCrashed => true,
+        sqlx::Error::Database(db) => {
+            let code = db.code();
+            let ended = code
+                .as_deref()
+                .is_some_and(|c| c.starts_with("08") || matches!(c, "57P01" | "57P02" | "57P03"));
+            let mysql = db
+                .try_downcast_ref::<MySqlDatabaseError>()
+                .is_some_and(|e| matches!(e.number(), 1053 | 1927));
+            ended || mysql
+        }
+        _ => false,
+    }
+}
+
+/// One straight try at a connection with the pool's settings, within its time
+/// limit. The pool takes a refused connection for a server starting up and
+/// tries again until its time limit runs out (sqlx's `PoolInner::connect`); a
+/// server that's down says so to this at once (found 2026-12-18, a real one
+/// stopped: 10 to 30 s before the toolbar said so).
+async fn try_once<DB: sqlx::Database>(pool: &sqlx::Pool<DB>) -> Result<DB::Connection, sqlx::Error> {
+    use sqlx::ConnectOptions as _;
+    let options = pool.connect_options();
+    let limit = pool.options().get_acquire_timeout();
+    tokio::time::timeout(limit, options.connect()).await.unwrap_or(Err(sqlx::Error::PoolTimedOut))
+}
+
+/// A new connection, made as the pool makes its own, through a pool of one
+/// with its settings: its time limit, and the checks it runs on each it opens,
+/// such as a read-only session's guard (AI-11), which a connection opened
+/// straight from its settings would skip on MySQL and MariaDB (found
+/// 2026-12-18, before it merged). Never one of the pool's, which may have gone
+/// stale.
+pub(crate) async fn fresh<DB: sqlx::Database>(pool: &sqlx::Pool<DB>) -> Result<DB::Connection, sqlx::Error> {
+    // A server that's down says so at once to one straight try, where the pool
+    // would keep trying until its time limit.
+    let _ = try_once(pool).await?.close().await;
+    let own = pool.options().clone().max_connections(1).connect_lazy_with((*pool.connect_options()).clone());
+    let conn = own.acquire().await?.detach();
+    own.close().await;
+    Ok(conn)
 }
 
 /// A live connection pool, kept open while the connection shows as connected.
@@ -129,6 +209,22 @@ impl Flavor {
 }
 
 impl Session {
+    /// Whether the server takes a connection made now, with the pool's
+    /// settings, at the first try, and let go: what a window asks when
+    /// something failed as a lost connection does, or waits too long (CONN-15).
+    pub async fn reaches(&self) -> bool {
+        async fn took<C: sqlx::Connection>(conn: Result<C, sqlx::Error>) -> bool {
+            let Ok(conn) = conn else { return false };
+            let _ = conn.close().await;
+            true
+        }
+        match self {
+            Session::Postgres(pool) => took(try_once(pool).await).await,
+            Session::Mysql(pool, _) => took(try_once(pool).await).await,
+            Session::Sqlite(pool) => took(try_once(pool).await).await,
+        }
+    }
+
     pub async fn close(&self) {
         match self {
             Session::Postgres(pool) => pool.close().await,

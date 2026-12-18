@@ -251,10 +251,13 @@ fn the_structure_view_s_tabs_are_saved_with_the_settings() {
 
 /// Font colors, for trying fonts out: off, text keeps the app's colors; on,
 /// each piece takes the color of the font setting it comes from, in every
-/// window, and the switch is saved.
+/// window, and the switch is saved. Only while the app offers it.
 #[test]
 fn font_colors_color_text_by_its_font_setting_once_switched_on() {
     use ottosql::font_colors::{INTERFACE, LABELS, TABLE};
+    if !ottosql::feature_font_debug::ENABLED {
+        return;
+    }
     let (fx, mut app) = app_with_sample();
     open_settings(&mut app);
     let color = |app: &App, text: &str| {
@@ -279,6 +282,30 @@ fn font_colors_color_text_by_its_font_setting_once_switched_on() {
     app.run_ok();
     assert_ne!(color(&app, "Appearance"), INTERFACE);
     assert!(saved(&fx).contains("\"font_colors\": false"), "{}", saved(&fx));
+}
+
+/// While the app doesn't offer Font colors, Settings has no row for it, and
+/// text keeps the app's colors even with it saved as on (2026-12-18).
+#[test]
+fn font_colors_are_hidden_and_ignored_while_the_app_doesn_t_offer_them() {
+    use ottosql::font_colors::{INTERFACE, LABELS, TABLE};
+    if ottosql::feature_font_debug::ENABLED {
+        return;
+    }
+    let (fx, mut app) = app_with_sample();
+    ottosql::font_colors::set(&app.ctx, true);
+    open_settings(&mut app);
+    assert!(app.query_by_label("Color text by the font setting it comes from").is_none());
+    assert!(painted(&app).iter().all(|(t, ..)| t != "Font colors"), "no row for it");
+    assert!(!ottosql::font_colors::on(&app.ctx));
+    let colors: Vec<_> = painted(&app)
+        .into_iter()
+        .filter(|(t, ..)| ["Appearance", "PREVIEW", "2019-02-07"].contains(&t.as_str()))
+        .map(|(_, format, _)| format.color)
+        .collect();
+    assert!(colors.len() >= 3, "each drawn: {colors:?}");
+    assert!(colors.iter().all(|c| ![INTERFACE, LABELS, TABLE].contains(c)), "{colors:?}");
+    drop(fx);
 }
 
 /// Column types switch off for the data table: the preview's headers show
@@ -464,14 +491,16 @@ fn render_settings() {
         app.render().unwrap().save(out.join(format!("settings-xl-{name}.png"))).unwrap();
         app.get_by_role_and_label(Role::RadioButton, "Medium").click();
         app.run_ok();
-        // Font colors on, then off again.
-        let switch = "Color text by the font setting it comes from";
-        app.get_by_label(switch).scroll_to_me();
-        app.get_by_label(switch).click();
-        app.run_ok();
-        app.render().unwrap().save(out.join(format!("settings-colors-{name}.png"))).unwrap();
-        app.get_by_label(switch).click();
-        app.run_ok();
+        // Font colors on, then off again, where the app offers them.
+        if ottosql::feature_font_debug::ENABLED {
+            let switch = "Color text by the font setting it comes from";
+            app.get_by_label(switch).scroll_to_me();
+            app.get_by_label(switch).click();
+            app.run_ok();
+            app.render().unwrap().save(out.join(format!("settings-colors-{name}.png"))).unwrap();
+            app.get_by_label(switch).click();
+            app.run_ok();
+        }
         section(&mut app, "Data table");
         app.render().unwrap().save(out.join(format!("settings-table-{name}.png"))).unwrap();
         // Column types off, then on again.

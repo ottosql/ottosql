@@ -402,6 +402,96 @@ enum Msg {
     Imported {
         result: Result<u64, crate::db::import::Refused>,
     },
+    /// Whether a new connection got through, tried once one failed (CONN-15).
+    Reached(bool),
+}
+
+/// How long something in front waits on the server before it's asked whether
+/// the server's there at all (CONN-15).
+const ASK_AFTER_WAITING: Duration = Duration::from_secs(1);
+
+/// Why Commit waits while the server's out of reach.
+const LOST_COMMIT: &str = "The connection's lost: Commit waits until it's back";
+
+/// Whether the window's server can be reached (CONN-15; design/reconnect.html, C).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reach {
+    Fine,
+    /// Something failed as a lost connection does: a new connection is being
+    /// tried before anything's said, as one usually gets through.
+    Asking,
+    /// It can't be reached: the toolbar says so, and tries again at `next`;
+    /// `tries` have failed since it was first found out.
+    Lost {
+        tries: usize,
+        next: Instant,
+        asking: bool,
+    },
+}
+
+/// How long it waits before trying again, by tries so far: 1, 2, 5 and 10 s,
+/// then every 30.
+fn retry_after(tries: usize) -> Duration {
+    const WAITS: [u64; 4] = [1, 2, 5, 10];
+    Duration::from_secs(WAITS.get(tries).copied().unwrap_or(30))
+}
+
+/// Where a new connection's answer leaves it: back, or lost and waiting
+/// longer each time. An answer that comes once it's back already changes nothing.
+fn after_answer(reach: Reach, got_through: bool, now: Instant) -> Reach {
+    match (reach, got_through) {
+        (Reach::Fine, _) | (_, true) => Reach::Fine,
+        (Reach::Asking, false) => Reach::Lost { tries: 0, next: now + retry_after(0), asking: false },
+        (Reach::Lost { tries, .. }, false) => {
+            Reach::Lost { tries: tries + 1, next: now + retry_after(tries + 1), asking: false }
+        }
+    }
+}
+
+impl Msg {
+    /// Whether it carries a failure of the connection itself.
+    fn broken(&self) -> bool {
+        fn of<T>(result: &Result<T, Failure>) -> bool {
+            matches!(result, Err(f) if f.broken)
+        }
+        match self {
+            Msg::Tables(result) => of(result),
+            Msg::Databases(result) => of(result),
+            Msg::Objects(result) => of(result),
+            Msg::ObjectRead { result, .. } | Msg::ObjectFor { result, .. } => of(result),
+            Msg::Diagram { result, .. } => of(result),
+            Msg::StopFailed { failure, .. } => failure.broken,
+            Msg::Shape { result, .. } | Msg::ExportShape { result, .. } => of(result),
+            Msg::FilterCounted { result, .. } | Msg::Recounted { result, .. } => of(result),
+            Msg::Page { result, .. } => of(result),
+            Msg::Committed { result, .. } => matches!(result, Err(f) if f.failure.broken),
+            Msg::Counted { result, .. } | Msg::Pointing { result, .. } | Msg::AiCounted { result, .. } => {
+                of(result)
+            }
+            Msg::StepDone { result, .. } => matches!(result, Err(e) if e.failure.broken),
+            Msg::Columns { result, .. } => of(result),
+            Msg::Structure { result, .. } | Msg::Other { result, .. } => of(result),
+            Msg::FullValue { result, .. } | Msg::Copied { result } | Msg::Exported { result, .. } => {
+                of(result)
+            }
+            Msg::AiExplained { result, .. } => of(result),
+            Msg::ExportPreview { result, .. } => of(result),
+            _ => false,
+        }
+    }
+
+    /// Whether it carries an answer from the server, so it can be reached.
+    fn answered(&self) -> bool {
+        match self {
+            Msg::Tables(result) => result.is_ok(),
+            Msg::Page { result, .. } => result.is_ok(),
+            Msg::Shape { result, .. } => result.is_ok(),
+            Msg::Structure { result, .. } => result.is_ok(),
+            Msg::StepDone { result, .. } => result.is_ok(),
+            Msg::Committed { result, .. } => result.is_ok(),
+            _ => false,
+        }
+    }
 }
 
 /// A tab in the main area: a table's rows, or a query. A window holds a
@@ -819,6 +909,11 @@ pub struct Workspace {
     columns_asked: HashSet<String>,
     /// The connection this window's queries run on, taken on the first run.
     console: Arc<tokio::sync::Mutex<Option<Console>>>,
+    /// Whether the server can be reached (CONN-15).
+    reach: Reach,
+    /// Since when the tab in front has waited on the server, and whether it's
+    /// been asked if the server's there.
+    waited: Option<(Instant, bool)>,
     /// Stop was clicked in a waiting note, drawn while the tab is borrowed.
     stop_clicked: bool,
     /// Likewise, Clear the filter in the no-rows note.
@@ -939,6 +1034,8 @@ impl Workspace {
             schema: SchemaIndex::default(),
             columns_asked: HashSet::new(),
             console: Arc::default(),
+            reach: Reach::Fine,
+            waited: None,
             stop_clicked: false,
             clear_filter_clicked: false,
             dont_ask: false,
@@ -1675,7 +1772,20 @@ impl Workspace {
 
     fn drain(&mut self, ctx: &egui::Context) {
         while let Ok(msg) = self.rx.try_recv() {
+            // A failure of the connection itself: can the server still be reached?
+            if msg.broken() {
+                self.connection_broke(ctx);
+            } else if msg.answered() && self.reach != Reach::Fine {
+                self.reach = Reach::Fine;
+            }
             match msg {
+                Msg::Reached(got_through) => {
+                    let was_lost = matches!(self.reach, Reach::Lost { .. });
+                    self.reach = after_answer(self.reach, got_through, Instant::now());
+                    if !was_lost && matches!(self.reach, Reach::Lost { .. }) {
+                        self.give_up_waiting();
+                    }
+                }
                 Msg::Databases(result) => {
                     self.databases = match result {
                         Ok(list) => Loadable::Ready(list),
@@ -1993,7 +2103,8 @@ impl Workspace {
                             // What's on screen stays: e.g. PostgreSQL can't order a json column.
                             Err(f) if open.bar.visible(&open.showing.view) => {
                                 let in_order = arrived.showing.view.filter == open.showing.view.filter;
-                                open.bar.error = Some(BarError { in_order, message: f.message });
+                                let broken = f.broken;
+                                open.bar.error = Some(BarError { in_order, message: f.message, broken });
                             }
                             // A sort from a header, with no bar to show it in: nothing's left waiting to run.
                             Err(f) => {
@@ -2152,6 +2263,7 @@ impl Workspace {
     pub fn ui(&mut self, ui: &mut Ui, p: &Palette) -> Option<Action> {
         let started = Instant::now();
         self.drain(ui.ctx());
+        self.keep_trying(ui.ctx());
         self.settle_new_tables();
         self.run_probes(ui.ctx());
         // ⌘Z and ⇧⌘Z in the structure view, unless something's being typed.
@@ -2358,9 +2470,15 @@ impl Workspace {
             self.confirm = Some(Confirm::Discard);
         }
 
+        // Amber while the server's out of reach (CONN-15, C).
+        let lost = matches!(self.reach, Reach::Lost { .. });
         Panel::top("ws-toolbar")
             .resizable(false)
-            .frame(Frame::new().fill(p.surface).inner_margin(Margin::symmetric(14, 9)))
+            .frame(
+                Frame::new()
+                    .fill(if lost { p.accent_tint } else { p.surface })
+                    .inner_margin(Margin::symmetric(14, 9)),
+            )
             .show(ui, |ui| {
                 if let Some(clicked) = self.toolbar(ui, p) {
                     action = Some(clicked);
@@ -2463,6 +2581,10 @@ impl Workspace {
     /// Commits now, or asks first on a Staging or Prod connection.
     fn request_commit(&mut self, ctx: &egui::Context) {
         if self.changes.is_empty() || self.committing {
+            return;
+        }
+        if matches!(self.reach, Reach::Lost { .. }) {
+            self.notify(LOST_COMMIT);
             return;
         }
         if let Some((_, _, names)) = self.changes.unfilled().first() {
@@ -2603,6 +2725,77 @@ impl Workspace {
         self.notify(format!("Discarded {}", plural(cells, "change")));
     }
 
+    /// Something failed as a lost connection does: a new connection is tried
+    /// before anything's said, as one usually gets through (CONN-15).
+    fn connection_broke(&mut self, ctx: &egui::Context) {
+        if self.reach == Reach::Fine {
+            self.reach = Reach::Asking;
+            self.try_reaching(ctx);
+        }
+    }
+
+    /// Found out of reach: what the table tabs wait for is let go, as Stop
+    /// would, and the rows on screen stay. The pool would have them wait out
+    /// its time limit.
+    fn give_up_waiting(&mut self) {
+        let mut gave_up = false;
+        for tab in &mut self.tabs {
+            if let Tab::Table(open) = tab
+                && open.awaited.take().is_some()
+            {
+                // With no bar to see it in, a sort from a header leaves nothing waiting to run.
+                if !open.bar.visible(&open.showing.view) {
+                    open.bar.order = open.showing.view.order.clone();
+                }
+                gave_up = true;
+            }
+        }
+        if gave_up {
+            self.notify(format!("{}. These are the rows from before.", crate::db::UNREACHED));
+        }
+    }
+
+    /// Tries a new connection, answering with [`Msg::Reached`].
+    fn try_reaching(&mut self, ctx: &egui::Context) {
+        if let Reach::Lost { asking, .. } = &mut self.reach {
+            *asking = true;
+        }
+        let (session, tx, ctx, viewport) =
+            (self.session.clone(), self.tx.clone(), ctx.clone(), self.viewport);
+        self.runtime.spawn(async move {
+            let got_through = session.reaches().await;
+            let _ = tx.send(Msg::Reached(got_through));
+            ctx.request_repaint_of(viewport);
+        });
+    }
+
+    /// Waiting on the server a second (a sort, a page, a run, in the tab in
+    /// front): is it there at all? Better asked than its time limit waited out,
+    /// as the pool would for a server that refuses. And while it's lost: tries
+    /// again when it's time, and counts down to it.
+    fn keep_trying(&mut self, ctx: &egui::Context) {
+        let waiting = self.can_stop();
+        self.waited = match (waiting, self.waited) {
+            (true, None) => Some((Instant::now(), false)),
+            (true, kept) => kept,
+            (false, _) => None,
+        };
+        if let Some((since, false)) = self.waited
+            && since.elapsed() >= ASK_AFTER_WAITING
+            && self.reach == Reach::Fine
+        {
+            self.waited = Some((since, true));
+            self.reach = Reach::Asking;
+            self.try_reaching(ctx);
+        }
+        if let Reach::Lost { next, asking, .. } = self.reach {
+            if !asking && Instant::now() >= next {
+                self.try_reaching(ctx);
+            }
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
     fn toolbar(&mut self, ui: &mut Ui, p: &Palette) -> Option<Action> {
         let mut action = None;
         let hint = |shortcut| widgets::shortcut_label(ui.ctx(), shortcut);
@@ -2610,6 +2803,13 @@ impl Workspace {
             (hint(&SHOW_LIBRARY), hint(&NEW_WINDOW), hint(&NEW_QUERY), hint(&HISTORY));
         let mut new_query = false;
         let mut history = false;
+        let mut retry = false;
+        // Out of reach: the bar says so, and Retry now takes its buttons' place
+        // (CONN-15; design/reconnect.html, C, the user's idea).
+        let lost = match self.reach {
+            Reach::Lost { next, asking, .. } => Some((next, asking)),
+            Reach::Fine | Reach::Asking => None,
+        };
         ui.horizontal(|ui| {
             let library = widgets::icon_button(ui, p, Icon::Plug, "Connections")
                 .on_hover_ui(widgets::key_tip(p, "Connections window", &library_hint, None));
@@ -2623,19 +2823,44 @@ impl Workspace {
             ui.label(RichText::new(&self.name).font(semibold(13.5)).color(p.fg));
             // The window's database after a chevron, and the server's others to open a
             // window on; the tag after them (design/database-picker.html, B, 2026-11-13).
-            if let Some(picked) = self.database_menu(ui, p) {
-                action = Some(Action::OpenDatabase(picked));
-            }
-            // Then its schema, where it has more than one (WS-18).
-            if let Some(schema) = self.schema_menu(ui, p) {
-                self.pick_schema(schema);
-            }
+            // Greyed while the server's out of reach: picking needs it.
+            ui.add_enabled_ui(lost.is_none(), |ui| {
+                if let Some(picked) = self.database_menu(ui, p) {
+                    action = Some(Action::OpenDatabase(picked));
+                }
+                // Then its schema, where it has more than one (WS-18).
+                if let Some(schema) = self.schema_menu(ui, p) {
+                    self.pick_schema(schema);
+                }
+            });
             widgets::chip(ui, p, self.environment.label(), true, p.env(self.environment));
+            if let Some((next, asking)) = lost {
+                let wait = next.saturating_duration_since(Instant::now()).as_secs_f32().ceil().max(1.0);
+                let said = if asking {
+                    "Lost the connection · trying again…".to_owned()
+                } else {
+                    format!("Lost the connection · trying again in {wait:.0} s")
+                };
+                // In a narrow window, only what happened: Retry now needs its room.
+                let font = sans(12.5);
+                let room = ui.available_width() - 120.0;
+                let fits =
+                    ui.painter().layout_no_wrap(said.clone(), font.clone(), p.accent).size().x + 16.0 <= room;
+                ui.add_space(6.0);
+                let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 3.5, p.accent);
+                let said = if fits { said } else { "Lost the connection".to_owned() };
+                ui.label(RichText::new(said).font(font).color(p.accent));
+            }
             // New query as the word SQL (2026-11-14: text only, after Q1 and a drawn SQL),
             // History's clock after it (QRY-15; moved after SQL 2026-12-12), and New
             // window's icon (W2, design/toolbar-add-icons.html); all outlined, each named
             // in its tooltip with its shortcut. Right to left: drawn last to first.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let Some((_, asking)) = lost {
+                    retry = widgets::button(ui, p, Kind::Outline, "Retry now", !asking).clicked();
+                    return;
+                }
                 let more = Some("Another window on this connection");
                 let new = widgets::outlined_icon_button(ui, p, Icon::NewWindow, "New window")
                     .on_hover_ui(widgets::key_tip(p, "New window", &window_hint, more));
@@ -2658,6 +2883,9 @@ impl Workspace {
         }
         if history {
             self.open_history();
+        }
+        if retry {
+            self.try_reaching(ui.ctx());
         }
         action
     }
@@ -2726,8 +2954,10 @@ impl Workspace {
             let unfilled = self.changes.unfilled().len();
             let (text, key) =
                 if self.committing { ("Committing…", None) } else { ("Commit", Some(commit_key.as_str())) };
-            let ready = !self.committing && unfilled == 0 && !blocked && !checking;
+            let lost = matches!(self.reach, Reach::Lost { .. });
+            let ready = !self.committing && unfilled == 0 && !blocked && !checking && !lost;
             let commit = widgets::button_with_key(ui, p, Kind::Primary, text, key, ready);
+            let commit = if lost { commit.on_disabled_hover_text(LOST_COMMIT) } else { commit };
             if commit.clicked() {
                 self.request_commit(ui.ctx());
             }
@@ -3634,11 +3864,26 @@ impl Workspace {
                 ctx.request_repaint_of(viewport);
             };
             let mut console = console.lock().await;
+            // A connection that's gone is found before anything's sent: let go
+            // quietly if it held nothing, the run going on on a new one; if it
+            // held a transaction, settings or temporary tables, the run stops
+            // and says what went with it (design/reconnect.html).
+            if let Some(kept) = console.as_mut()
+                && !kept.answers().await
+                && let Some(gone) = console.take()
+            {
+                let not_run = QueryError::not_run(gone.held());
+                gone.discard();
+                if let Some(error) = not_run {
+                    send(Msg::StepDone { tab, run, index: 0, result: Err(error) });
+                    return;
+                }
+            }
             if console.is_none() {
                 match session.console().await {
                     Ok(taken) => *console = Some(taken),
                     Err(failure) => {
-                        let result = Err(QueryError { failure, position: None, fixable: false });
+                        let result = Err(QueryError::plain(failure));
                         send(Msg::StepDone { tab, run, index: 0, result });
                         return;
                     }
@@ -3648,26 +3893,40 @@ impl Workspace {
             if let Some(connection) = console.as_mut()
                 && let Err(failure) = connection.follow_schema(schema.as_deref()).await
             {
-                let result = Err(QueryError { failure, position: None, fixable: false });
+                let result = Err(QueryError::plain(failure));
                 send(Msg::StepDone { tab, run, index: 0, result });
                 return;
             }
             for (index, step) in plan.iter().enumerate() {
                 send(Msg::StepStarted { tab, run, index });
-                let result = match console.as_mut() {
+                let mut result = match console.as_mut() {
                     Some(connection) => {
-                        crate::db::query::run_stoppable(connection, &step.sql, step.keep, &stop).await
+                        let result =
+                            crate::db::query::run_stoppable(connection, &step.sql, step.keep, &stop).await;
+                        if result.is_ok() {
+                            connection.ran(&step.statement, step.line);
+                        }
+                        result
                     }
                     None => unreachable!("the console was just set"),
                 };
                 let failed = result.is_err();
-                // A broken connection is dropped, so the next run takes a fresh one.
-                if let Err(error) = &result
-                    && error.position.is_none()
-                    && error.failure.hint.is_none()
-                    && !error.is_stopped()
+                // A broken connection is let go, so the next run takes a fresh one,
+                // and says what went with it. Any other failure keeps it, and a
+                // transaction open on it (until 2026-12-18 one without a position
+                // or hint gave it back to the pool, where MySQL's next START
+                // TRANSACTION committed its writes).
+                if let Err(error) = &mut result
+                    && error.failure.broken
+                    && let Some(broken) = console.take()
                 {
-                    *console = None;
+                    if let Some(note) = broken.held().lost_note() {
+                        error.failure.hint = Some(match error.failure.hint.take() {
+                            Some(how) => format!("{how}. {note}"),
+                            None => note,
+                        });
+                    }
+                    broken.discard();
                 }
                 send(Msg::StepDone { tab, run, index, result });
                 if failed {
@@ -4184,7 +4443,7 @@ impl Workspace {
             .map(|message| (false, message))
             .or_else(|| clause::problem(&view.order).map(|message| (true, message)));
         if let Some((in_order, message)) = problem {
-            open.bar.error = Some(BarError { in_order, message: message.to_owned() });
+            open.bar.error = Some(BarError { in_order, message: message.to_owned(), broken: false });
             return false;
         }
         open.bar.error = None;
@@ -4875,12 +5134,15 @@ fn waiting_note(
 }
 
 impl Drop for Workspace {
-    /// The query connection goes back to its pool through a background task,
-    /// so it has to be let go inside the runtime, not on the UI thread.
+    /// The query connection is closed, not given back to its pool, where a
+    /// transaction left open on it would be the next user's; closing it is a
+    /// background task, so it's let go inside the runtime, not on the UI thread.
     fn drop(&mut self) {
         let _inside = self.runtime.enter();
-        if let Ok(mut console) = self.console.try_lock() {
-            console.take();
+        if let Ok(mut console) = self.console.try_lock()
+            && let Some(console) = console.take()
+        {
+            console.discard();
         }
         // A query still running holds the lock; its task lets go of the
         // connection when it finishes, inside the runtime.
@@ -5698,6 +5960,23 @@ fn empty(ui: &mut Ui, p: &Palette, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Out of reach, it tries again after 1, 2, 5 and 10 s, then every 30;
+    /// a connection that gets through puts it back, and one that answers once
+    /// it's back already changes nothing (CONN-15).
+    #[test]
+    fn out_of_reach_it_tries_again_ever_less_often() {
+        let now = Instant::now();
+        let waits: Vec<u64> = (0..7).map(|tries| retry_after(tries).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 5, 10, 30, 30, 30]);
+        let lost = after_answer(Reach::Asking, false, now);
+        assert_eq!(lost, Reach::Lost { tries: 0, next: now + Duration::from_secs(1), asking: false });
+        let again = after_answer(Reach::Lost { tries: 0, next: now, asking: true }, false, now);
+        assert_eq!(again, Reach::Lost { tries: 1, next: now + Duration::from_secs(2), asking: false });
+        assert_eq!(after_answer(again, true, now), Reach::Fine);
+        assert_eq!(after_answer(Reach::Asking, true, now), Reach::Fine, "a blip: nothing said");
+        assert_eq!(after_answer(Reach::Fine, false, now), Reach::Fine, "late, once it's back");
+    }
 
     /// A query names a table as the search path finds it: the picked schema
     /// first, then public's where the picked one hasn't the name (WS-18).

@@ -3872,3 +3872,80 @@ impl Holder {
         };
     }
 }
+
+/// A query console's failures: one the SQL caused (a duplicate key) leaves it
+/// as it was, inside its transaction; one that ends the connection (killed
+/// from another) counts as broken. And a console given up is closed, so the
+/// server rolls its transaction back: never handed on, where MySQL's next
+/// START TRANSACTION committed it (found 2026-12-18).
+async fn console_failures_on(var: &str, driver: Driver) {
+    use ottosql::db::query::run;
+    if std::env::var("OTTOSQL_TEST_WRITE").as_deref() != Ok("1") {
+        eprintln!("OTTOSQL_TEST_WRITE not set; skipping the write test");
+        return;
+    }
+    let Some((config, password)) = config_from_env(var, driver) else {
+        eprintln!("{var} not set; skipping");
+        return;
+    };
+    let (session, _) = db::open(&config, Some(password)).await.unwrap_or_else(|f| panic!("{f:?}"));
+    let text = |outcome: ottosql::db::query::Outcome| {
+        outcome.rows[0][0].as_deref().map(str::to_owned).unwrap_or_default()
+    };
+    let mut console = session.console().await.unwrap();
+    for sql in [
+        "DROP TABLE IF EXISTS ottosql_console_kept",
+        "CREATE TABLE ottosql_console_kept (id INT PRIMARY KEY, v INT)",
+        "INSERT INTO ottosql_console_kept VALUES (1, 1)",
+        "BEGIN",
+        "UPDATE ottosql_console_kept SET v = 2 WHERE id = 1",
+    ] {
+        run(&mut console, sql, None).await.unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+    let duplicate =
+        run(&mut console, "INSERT INTO ottosql_console_kept VALUES (1, 3)", None).await.unwrap_err();
+    assert!(!duplicate.failure.broken, "{duplicate:?}");
+
+    // Given up mid-transaction: closed, and rolled back, however the pool's
+    // connections are used after.
+    console.discard();
+    let read = "SELECT CAST(v AS CHAR(10)) FROM ottosql_console_kept WHERE id = 1";
+    for _ in 0..4 {
+        let mut next = session.console().await.unwrap();
+        // CHAR(10) is padded on PostgreSQL.
+        assert_eq!(text(run(&mut next, read, None).await.unwrap()).trim(), "1");
+    }
+
+    // Killed from another connection: broken.
+    let mut victim = session.console().await.unwrap();
+    let id = if driver == Driver::Postgres { "SELECT pg_backend_pid()" } else { "SELECT CONNECTION_ID()" };
+    let id = text(run(&mut victim, id, None).await.unwrap());
+    let mut other = session.console().await.unwrap();
+    let kill = if driver == Driver::Postgres {
+        format!("SELECT pg_terminate_backend({id})")
+    } else {
+        format!("KILL {id}")
+    };
+    run(&mut other, &kill, None).await.unwrap();
+    let gone = run(&mut victim, "SELECT 1", None).await.unwrap_err();
+    assert!(gone.failure.broken, "{gone:?}");
+    victim.discard();
+    run(&mut other, "DROP TABLE ottosql_console_kept", None).await.unwrap();
+    drop(other);
+    session.close().await;
+}
+
+#[tokio::test]
+async fn postgres_console_failures() {
+    console_failures_on("OTTOSQL_TEST_PG_WRITE", Driver::Postgres).await;
+}
+
+#[tokio::test]
+async fn mysql_console_failures() {
+    console_failures_on("OTTOSQL_TEST_MYSQL", Driver::Mysql).await;
+}
+
+#[tokio::test]
+async fn mariadb_console_failures() {
+    console_failures_on("OTTOSQL_TEST_MARIADB", Driver::Mariadb).await;
+}

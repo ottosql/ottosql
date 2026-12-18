@@ -1606,10 +1606,7 @@ fn group_references(rows: impl Iterator<Item = Reference>) -> Vec<Reference> {
 }
 
 fn failed(err: sqlx::Error) -> Failure {
-    match err {
-        sqlx::Error::Database(db) => Failure::plain(db.message()),
-        other => Failure::plain(other.to_string()),
-    }
+    Failure::of(&err)
 }
 
 /// MySQL's "Unknown table ... in information_schema" (1109): a catalog table

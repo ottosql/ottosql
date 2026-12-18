@@ -415,6 +415,8 @@ pub struct BarError {
     /// It's the ORDER BY's, not the WHERE's.
     pub in_order: bool,
     pub message: String,
+    /// The connection's, not the bar's: neither field is marked (CONN-15).
+    pub broken: bool,
 }
 
 /// What the bar or the panel asks of the table tab.
@@ -667,6 +669,8 @@ pub fn bar(
     let mut action = None;
     let full = ui.available_width();
     let (where_bad, order_bad) = match &state.error {
+        // A server out of reach is no fault of what's written (found 2026-12-18).
+        Some(error) if error.broken => (false, false),
         Some(error) => (!error.in_order, error.in_order),
         None => (false, false),
     };
@@ -731,7 +735,9 @@ pub fn bar(
     if let Some(error) = &state.error {
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(&error.message).font(mono(12.0)).color(p.err));
+            // The server's words are code's; a connection's are said plainly.
+            let font = if error.broken { sans(12.0) } else { mono(12.0) };
+            ui.label(RichText::new(&error.message).font(font).color(p.err));
             ui.label(RichText::new("Still showing the last results.").font(sans(12.0)).color(p.muted));
         });
     }

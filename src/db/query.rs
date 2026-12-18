@@ -1,23 +1,27 @@
 //! Running SQL a person typed. Each data window runs its queries on one
 //! dedicated connection, its console, so a BEGIN in one run and a COMMIT in
-//! the next land on the same connection, as do SET and temporary tables.
+//! the next land on the same connection, as do SET and temporary tables. It's
+//! a connection of its own, opened with the pool's settings, never one of the
+//! pool's: what it holds can't be handed on, and one gone stale with the rest
+//! (a laptop asleep, a VPN switched) is replaced without waiting on theirs.
 //!
 //! The SQL goes to the server exactly as written. Results come back as text
 //! the server formats (PostgreSQL and MySQL send query results as text; SQLite
 //! converts on read), so any type displays the way the database prints it.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::TryStreamExt;
-use sqlx::mysql::{MySql, MySqlDatabaseError};
-use sqlx::pool::PoolConnection;
-use sqlx::postgres::{PgDatabaseError, PgErrorPosition, Postgres};
-use sqlx::sqlite::Sqlite;
-use sqlx::{AssertSqlSafe, Column as _, Either, Row as _, TypeInfo as _, ValueRef as _};
+use sqlx::mysql::{MySql, MySqlConnection, MySqlDatabaseError};
+use sqlx::postgres::{PgConnection, PgDatabaseError, PgErrorPosition};
+use sqlx::sqlite::SqliteConnection;
+use sqlx::{AssertSqlSafe, Column as _, Connection as _, Either, Row as _, TypeInfo as _, ValueRef as _};
 
 use super::browse::{CELL_CHARS, Row};
+use super::held::{Held, Lost};
 use super::stop::{self, Stop, Target};
-use super::{Failure, Session};
+use super::{Failure, Session, connection_failed, fresh};
 
 /// A connection set aside for one window's queries.
 pub struct Console {
@@ -26,42 +30,111 @@ pub struct Console {
     /// The schema put first on its search path, for the window's picked one;
     /// None while it's the server's own path (WS-18).
     first: Option<String>,
+    /// What's open or set on it, which would go with it if it dropped.
+    held: Held,
+    /// When it last ran something.
+    used: Instant,
 }
 
 enum Connection {
-    Postgres(PoolConnection<Postgres>),
-    Mysql(PoolConnection<MySql>),
-    Sqlite(PoolConnection<Sqlite>),
+    Postgres(PgConnection),
+    Mysql(MySqlConnection),
+    Sqlite(SqliteConnection),
+}
+
+/// How long a console may sit unused before it's asked whether it's still
+/// there before a run (design/reconnect.html): after sleep or a VPN change it
+/// may be gone with nothing said. One that holds something is always asked.
+static IDLE_CHECK_MS: AtomicU64 = AtomicU64::new(30_000);
+
+/// How long it's given to answer: a network gone quiet doesn't hang the run.
+const ANSWER_LIMIT: Duration = Duration::from_secs(3);
+
+/// For tests: how long a console may sit unused before it's asked.
+#[doc(hidden)]
+pub fn check_idle_after(after: Duration) {
+    IDLE_CHECK_MS.store(after.as_millis() as u64, Ordering::Relaxed);
 }
 
 impl Session {
-    /// Takes a connection from the pool to keep for queries.
+    /// Opens a connection to keep for queries: the pool's settings, its own
+    /// connection.
     pub async fn console(&self) -> Result<Console, Failure> {
         let taken = async {
-            Ok::<_, sqlx::Error>(match self {
+            let (connection, target) = match self {
                 Session::Postgres(pool) => {
-                    let mut conn = pool.acquire().await?;
+                    let mut conn = fresh(pool).await?;
                     let target = stop::postgres_target(&mut conn).await?;
-                    Console { connection: Connection::Postgres(conn), target, first: None }
+                    (Connection::Postgres(conn), target)
                 }
                 Session::Mysql(pool, _) => {
-                    let mut conn = pool.acquire().await?;
+                    let mut conn = fresh(pool).await?;
                     let target = stop::mysql_target(&mut conn).await?;
-                    Console { connection: Connection::Mysql(conn), target, first: None }
+                    (Connection::Mysql(conn), target)
                 }
                 Session::Sqlite(pool) => {
-                    let mut conn = pool.acquire().await?;
+                    let mut conn = fresh(pool).await?;
                     let target = stop::sqlite_target(&mut conn).await?;
-                    Console { connection: Connection::Sqlite(conn), target, first: None }
+                    (Connection::Sqlite(conn), target)
                 }
+            };
+            Ok::<_, sqlx::Error>(Console {
+                connection,
+                target,
+                first: None,
+                held: Held::default(),
+                used: Instant::now(),
             })
         }
         .await;
-        taken.map_err(|e| Failure::new(e.to_string(), "Couldn't get a connection to run queries on."))
+        taken.map_err(|e| {
+            // Out of reach, it says so plainly; the toolbar says when it's back (CONN-15).
+            if connection_failed(&e) {
+                Failure::new(super::UNREACHED, format!("{e}. Run it again once the connection's back."))
+                    .broken_by(&e)
+            } else {
+                Failure::new(e.to_string(), "Couldn't get a connection to run queries on.")
+            }
+        })
     }
 }
 
 impl Console {
+    /// Lets the connection go: closing it, the server rolls back a transaction
+    /// left open on it. Never handed to anyone else, where MySQL's next START
+    /// TRANSACTION would have committed it (found 2026-12-18).
+    pub fn discard(self) {
+        drop(self);
+    }
+
+    /// What's open or set on it, as far as what ran on it tells.
+    pub fn held(&self) -> &Held {
+        &self.held
+    }
+
+    /// Takes in a statement that ran without failing, as written, from `line`.
+    pub fn ran(&mut self, statement: &str, line: usize) {
+        let mysql = matches!(self.connection, Connection::Mysql(_));
+        self.held.ran(statement, line, mysql);
+    }
+
+    /// Whether it's still there, asked only when it holds something or has
+    /// sat unused a while, and given a few seconds to say so.
+    pub async fn answers(&mut self) -> bool {
+        let idle = Duration::from_millis(IDLE_CHECK_MS.load(Ordering::Relaxed));
+        if self.held.is_empty() && self.used.elapsed() < idle {
+            return true;
+        }
+        let ping = async {
+            match &mut self.connection {
+                Connection::Postgres(conn) => conn.ping().await,
+                Connection::Mysql(conn) => conn.ping().await,
+                Connection::Sqlite(conn) => conn.ping().await,
+            }
+        };
+        matches!(tokio::time::timeout(ANSWER_LIMIT, ping).await, Ok(Ok(())))
+    }
+
     /// Puts `schema` first on the search path, before the server's own, so a
     /// name without a schema means the window's picked one (WS-18); `None`
     /// puts the server's own back. Only PostgreSQL has a path to follow.
@@ -71,11 +144,11 @@ impl Console {
         }
         let Connection::Postgres(conn) = &mut self.connection else { return Ok(()) };
         let set = async {
-            sqlx::query("RESET search_path").execute(&mut **conn).await?;
+            sqlx::query("RESET search_path").execute(&mut *conn).await?;
             if let Some(schema) = schema {
                 sqlx::query("SELECT set_config('search_path', format('%I, %s', $1::text, current_setting('search_path')), false)")
                     .bind(schema)
-                    .execute(&mut **conn)
+                    .execute(&mut *conn)
                     .await?;
             }
             Ok::<_, sqlx::Error>(())
@@ -113,11 +186,26 @@ pub struct QueryError {
     /// doesn't exist, a wrong type. Not a lost connection, a missing
     /// permission or a broken constraint. The AI's Fix is offered for these.
     pub fixable: bool,
+    /// Not run, because the connection had dropped and took this with it
+    /// (design/reconnect.html).
+    pub lost: Option<Lost>,
 }
 
 impl QueryError {
+    /// A failure that's neither the SQL's nor the connection's.
+    pub fn plain(failure: Failure) -> Self {
+        Self { failure, position: None, fixable: false, lost: None }
+    }
+
+    /// The run that found its connection gone, with what went with it; `None`
+    /// when it held nothing, and the run can go on, on a new one.
+    pub fn not_run(held: &Held) -> Option<Self> {
+        let (lost, title, body) = held.not_run()?;
+        Some(Self { lost: Some(lost), ..Self::plain(Failure::new(title, body)) })
+    }
+
     fn stopped() -> Self {
-        Self { failure: stop::stopped(), position: None, fixable: false }
+        Self::plain(stop::stopped())
     }
 
     /// Whether it ended because someone asked it to, rather than failing.
@@ -163,12 +251,13 @@ pub(super) use collect;
 /// and counting the rest.
 pub async fn run(console: &mut Console, sql: &str, keep: Option<usize>) -> Result<Outcome, QueryError> {
     let started = Instant::now();
-    let mut outcome = match &mut console.connection {
-        Connection::Postgres(conn) => collect!(&mut **conn, sql, keep, false),
-        Connection::Mysql(conn) => collect!(&mut **conn, sql, keep, true),
-        Connection::Sqlite(conn) => collect!(&mut **conn, sql, keep, false),
-    }
-    .map_err(|e| query_error(e, sql))?;
+    let result = match &mut console.connection {
+        Connection::Postgres(conn) => collect!(&mut *conn, sql, keep, false),
+        Connection::Mysql(conn) => collect!(&mut *conn, sql, keep, true),
+        Connection::Sqlite(conn) => collect!(&mut *conn, sql, keep, false),
+    };
+    console.used = Instant::now();
+    let mut outcome = result.map_err(|e| query_error(e, sql))?;
     outcome.elapsed = started.elapsed();
     Ok(outcome)
 }
@@ -295,8 +384,9 @@ where
 /// The server's message, and where it points: PostgreSQL gives a character
 /// position, MySQL a line ("at line 2"), SQLite the token (`near "selec"`).
 fn query_error(err: sqlx::Error, sql: &str) -> QueryError {
+    let broken = connection_failed(&err);
     let sqlx::Error::Database(db) = &err else {
-        return QueryError { failure: Failure::plain(err.to_string()), position: None, fixable: false };
+        return QueryError::plain(Failure::of(&err));
     };
     let message = db.message().to_owned();
     let position = if let Some(pg) = db.try_downcast_ref::<PgDatabaseError>() {
@@ -325,7 +415,7 @@ fn query_error(err: sqlx::Error, sql: &str) -> QueryError {
         // SQLite: SQLITE_ERROR, its plain error, covers syntax and unknown names.
         db.code().as_deref() == Some("1")
     };
-    QueryError { failure: Failure { message, hint, host_key: None }, position, fixable }
+    QueryError { failure: Failure { message, hint, host_key: None, broken }, position, fixable, lost: None }
 }
 
 /// SQLSTATE classes a change to the SQL can fix: 42 (syntax, unknown or

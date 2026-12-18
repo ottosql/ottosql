@@ -228,8 +228,8 @@ impl Card {
     }
 }
 
-/// Cuts a reply into prose and SQL cards. Each ```sql block is a card; a
-/// ```sql count block right after a change is that card's count query.
+/// Cuts a reply into prose and SQL cards. Each `` ```sql `` block is a card; a
+/// `` ```sql count `` block right after a change is that card's count query.
 pub fn parse(text: &str, dialect: Dialect, about: Option<&Attached>) -> Vec<Part> {
     let mut parts = Vec::new();
     let mut prose = String::new();

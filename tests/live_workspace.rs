@@ -1790,3 +1790,365 @@ fn postgres_a_new_table_from_its_tab() {
     }
     run_sql("DROP TABLE ottosql_new_attempt; DROP TABLE ottosql_new_exam;");
 }
+
+/// Types `sql` into a new query tab and runs it, waiting for `done` to show.
+fn run_in_new_tab(app: &mut WorkspaceApp, sql: &str, done: &str) {
+    app.key_press_modifiers(Modifiers::COMMAND, Key::T);
+    app.run_ok();
+    app.get_by_label("SQL editor").focus();
+    app.run_ok();
+    for ch in sql.chars() {
+        app.event(Event::Text(ch.to_string()));
+        app.run_ok();
+    }
+    // Close any autocomplete offer, so ⌘↩ isn't taken as a choice.
+    app.key_press(Key::Escape);
+    app.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    app.run_ok();
+    wait_for(app, done);
+}
+
+/// A statement that fails inside a transaction leaves the transaction as it
+/// was, on the query tabs' own connection. Until 2026-12-18 an error the
+/// server gave no position for (a duplicate key) handed that connection back
+/// to the pool mid-transaction, and on MySQL and MariaDB the next table read's
+/// START TRANSACTION READ ONLY committed what the query tab hadn't.
+#[test]
+fn mysql_a_failed_statement_keeps_its_transaction() {
+    a_failed_statement_keeps_its_transaction_on("OTTOSQL_TEST_MYSQL");
+}
+
+#[test]
+fn mariadb_a_failed_statement_keeps_its_transaction() {
+    a_failed_statement_keeps_its_transaction_on("OTTOSQL_TEST_MARIADB");
+}
+
+fn a_failed_statement_keeps_its_transaction_on(var: &str) {
+    let Some((config, password)) = writable_mysql(var) else { return };
+    const TABLE: &str = "ottosql_kept_tx";
+    mysql_run(
+        var,
+        &format!(
+            "DROP TABLE IF EXISTS {TABLE};
+             CREATE TABLE {TABLE} (id int PRIMARY KEY, v int);
+             INSERT INTO {TABLE} VALUES (1, 1), (2, 1), (3, 1);"
+        ),
+    );
+    let value = || mysql_text(var, &format!("SELECT CAST(v AS CHAR) FROM {TABLE} WHERE id = 1"));
+    let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1400.0, 800.0));
+    wait_until(&mut app, "the tables list", |a| {
+        a.query_by_role_and_label(Role::ListBoxOption, TABLE).is_some()
+    });
+    run_in_new_tab(&mut app, "START TRANSACTION", "Done ·");
+    run_in_new_tab(&mut app, &format!("UPDATE {TABLE} SET v = 2 WHERE id = 1"), "1 row affected");
+    run_in_new_tab(&mut app, &format!("INSERT INTO {TABLE} VALUES (1, 3)"), "Duplicate entry");
+    // Still the same connection, inside its transaction: its own UPDATE shows.
+    let kept =
+        format!("SELECT IF(v = 2, 'in-the-transaction', 'elsewhere') AS kept FROM {TABLE} WHERE id = 1");
+    run_in_new_tab(&mut app, &kept, "1 row ·");
+    assert!(drew(&app, "in-the-transaction"), "the query tabs' connection was given up");
+
+    // Reading the table takes connections from the same pool, each beginning
+    // a read-only transaction; sorting reads it again.
+    double_click(&mut app, Role::ListBoxOption, TABLE);
+    wait_until(&mut app, "the grid", |a| a.query_by_role_and_label(Role::Grid, TABLE).is_some());
+    settle(&mut app);
+    for column in ["v", "id", "v", "id"] {
+        click_header(&mut app, column);
+        settle(&mut app);
+    }
+    assert_eq!(value(), "1", "the query tab's UPDATE isn't committed behind its back");
+
+    run_in_new_tab(&mut app, "ROLLBACK", "Done ·");
+    assert_eq!(value(), "1");
+    // Not waiting a year (MySQL's default) on a transaction someone left open.
+    mysql_run(var, &format!("SET SESSION lock_wait_timeout = 10; DROP TABLE {TABLE}"));
+}
+
+/// The query tabs' connection's id on the server, to end it from outside, as
+/// a restart or an administrator would.
+fn console_id(app: &mut WorkspaceApp, postgres: bool) -> String {
+    let sql = if postgres { "SELECT pg_backend_pid() AS id" } else { "SELECT CONNECTION_ID() AS id" };
+    run_in_new_tab(app, sql, "1 row ·");
+    column_drawn(app, "Query results", 1).into_iter().next().expect("the connection's id")
+}
+
+/// A query tab's connection that drops with a transaction open: the next run
+/// doesn't go on as if it hadn't, letting a COMMIT "succeed" with nothing to
+/// commit, but stops, says what was rolled back, and the one after goes on,
+/// on a new connection (design/reconnect.html).
+#[test]
+fn postgres_a_lost_transaction_stops_the_next_run() {
+    a_lost_transaction_stops_the_next_run_on("OTTOSQL_TEST_PG_WRITE");
+}
+
+#[test]
+fn mysql_a_lost_transaction_stops_the_next_run() {
+    a_lost_transaction_stops_the_next_run_on("OTTOSQL_TEST_MYSQL");
+}
+
+#[test]
+fn mariadb_a_lost_transaction_stops_the_next_run() {
+    a_lost_transaction_stops_the_next_run_on("OTTOSQL_TEST_MARIADB");
+}
+
+fn a_lost_transaction_stops_the_next_run_on(var: &str) {
+    let postgres = var == "OTTOSQL_TEST_PG_WRITE";
+    let found = if postgres { writable_postgres() } else { writable_mysql(var) };
+    let Some((config, password)) = found else { return };
+    const TABLE: &str = "ottosql_lost_tx";
+    let outside = |sql: &str| if postgres { run_sql(sql) } else { mysql_run(var, sql) };
+    let read = format!("SELECT CAST(v AS CHAR(10)) FROM {TABLE} WHERE id = 1");
+    let value = || if postgres { query_text(&read).trim().to_owned() } else { mysql_text(var, &read) };
+    outside(&format!(
+        "DROP TABLE IF EXISTS {TABLE}; CREATE TABLE {TABLE} (id int PRIMARY KEY, v int); INSERT INTO {TABLE} VALUES (1, 1);"
+    ));
+    let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1400.0, 800.0));
+    wait_until(&mut app, "the tables list", |a| {
+        a.query_by_role_and_label(Role::ListBoxOption, TABLE).is_some()
+    });
+    run_in_new_tab(&mut app, "BEGIN", "Done ·");
+    run_in_new_tab(&mut app, &format!("UPDATE {TABLE} SET v = 2 WHERE id = 1"), "1 row affected");
+    let id = console_id(&mut app, postgres);
+    outside(&if postgres { format!("SELECT pg_terminate_backend({id})") } else { format!("KILL {id}") });
+
+    run_in_new_tab(&mut app, "COMMIT", "Not run: the connection dropped, and its transaction with it");
+    assert!(app.query_by_label_contains("so the UPDATE on line 1 wasn't saved").is_some());
+    let strip = painted(&app).into_iter().any(|(t, ..)| t.contains("Not run at line 1"));
+    assert!(strip, "the run strip says it wasn't run, not that it failed");
+    assert_eq!(value(), "1");
+    run_in_new_tab(&mut app, "SELECT 'went on' AS said", "1 row ·");
+    assert!(drew(&app, "went on"));
+    outside(&format!("DROP TABLE {TABLE}"));
+}
+
+/// One that held nothing is replaced without a word: the run just works.
+#[test]
+fn postgres_a_dropped_connection_that_held_nothing_is_replaced_quietly() {
+    let Some((config, password)) = writable_postgres() else { return };
+    // Asked before every run, not only after half a minute unused.
+    ottosql::db::query::check_idle_after(std::time::Duration::ZERO);
+    let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1400.0, 800.0));
+    let id = console_id(&mut app, true);
+    run_sql(&format!("SELECT pg_terminate_backend({id})"));
+    run_in_new_tab(&mut app, "SELECT 'went on' AS said", "1 row ·");
+    assert!(drew(&app, "went on"));
+    assert!(app.query_by_label_contains("Not run").is_none());
+}
+
+/// One that held only settings: amber, naming them, and running again goes on.
+#[test]
+fn postgres_lost_settings_are_named_and_running_again_goes_on() {
+    let Some((config, password)) = writable_postgres() else { return };
+    let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1400.0, 800.0));
+    run_in_new_tab(&mut app, "SET search_path TO public", "Done ·");
+    let id = console_id(&mut app, true);
+    run_sql(&format!("SELECT pg_terminate_backend({id})"));
+    run_in_new_tab(&mut app, "SELECT 1", "Not run: the connection dropped, and what you'd set on it");
+    let said = "SET search_path went with it. Running again goes on without that.";
+    assert!(app.query_by_label(said).is_some());
+    run_in_new_tab(&mut app, "SELECT 'went on' AS said", "1 row ·");
+    assert!(drew(&app, "went on"));
+}
+
+/// Dropped in the middle of a run: the failure says what went with it.
+#[test]
+fn postgres_a_run_the_connection_drops_during_says_what_went() {
+    let Some((config, password)) = writable_postgres() else { return };
+    const TABLE: &str = "ottosql_lost_mid_run";
+    run_sql(&format!(
+        "DROP TABLE IF EXISTS {TABLE}; CREATE TABLE {TABLE} (id int PRIMARY KEY, v int); INSERT INTO {TABLE} VALUES (1, 1);"
+    ));
+    let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1400.0, 800.0));
+    app.key_press_modifiers(Modifiers::COMMAND, Key::T);
+    app.run_ok();
+    app.get_by_label("SQL editor").focus();
+    app.run_ok();
+    let script = format!("BEGIN; UPDATE {TABLE} SET v = 2 WHERE id = 1; SELECT pg_sleep(29.5); COMMIT");
+    for ch in script.chars() {
+        app.event(Event::Text(ch.to_string()));
+        app.run_ok();
+    }
+    app.key_press(Key::Escape);
+    app.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Enter);
+    app.run_ok();
+    // Ended while it sleeps, from outside; the row limit adds a LIMIT to it.
+    let ended = "SELECT CAST(count(pg_terminate_backend(pid)) AS text) FROM pg_stat_activity \
+                 WHERE query LIKE '%pg_sleep(29.5)%' AND pid <> pg_backend_pid()";
+    wait_until(&mut app, "the sleep to be ended", |_| query_text(ended) == "1");
+    wait_for(&mut app, "so the UPDATE on line 1 wasn't saved");
+    assert_eq!(query_text(&format!("SELECT CAST(v AS text) FROM {TABLE} WHERE id = 1")), "1");
+    run_sql(&format!("DROP TABLE {TABLE}"));
+}
+
+/// A network gone quiet, as a laptop asleep or a VPN switched leaves it: the
+/// connection doesn't answer, so after a few seconds the run goes on, on a new
+/// one, rather than waiting on it for minutes.
+#[test]
+fn postgres_a_connection_gone_quiet_is_replaced_in_seconds() {
+    let Some((mut config, password)) = writable_postgres() else { return };
+    ottosql::db::query::check_idle_after(std::time::Duration::ZERO);
+    let proxy = Proxy::to(&config.server.host, config.server.port);
+    config.server.host = "127.0.0.1".into();
+    config.server.port = proxy.port;
+    let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1400.0, 800.0));
+    run_in_new_tab(&mut app, "SELECT 'before' AS said", "1 row ·");
+    proxy.freeze();
+    let started = std::time::Instant::now();
+    run_in_new_tab(&mut app, "SELECT 'after' AS said", "1 row ·");
+    assert!(drew(&app, "after"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+}
+
+/// The two messages a query tab gives when its connection dropped with
+/// something on it, at 2x.
+#[test]
+fn render_lost_connections() {
+    let Some(out) = render_dir() else { return };
+    let Some((config, password)) = writable_postgres() else { return };
+    const TABLE: &str = "ottosql_lost_render";
+    run_sql(&format!(
+        "DROP TABLE IF EXISTS {TABLE}; CREATE TABLE {TABLE} (id int PRIMARY KEY, v int); INSERT INTO {TABLE} VALUES (1, 1);"
+    ));
+    for (theme, name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+        let mut app =
+            workspace_with(config.clone(), Some(password.clone()), theme, 2.0, egui::vec2(1200.0, 800.0));
+        run_in_new_tab(&mut app, "BEGIN", "Done ·");
+        run_in_new_tab(&mut app, &format!("UPDATE {TABLE} SET v = 2 WHERE id = 1"), "1 row affected");
+        let id = console_id(&mut app, true);
+        run_sql(&format!("SELECT pg_terminate_backend({id})"));
+        run_in_new_tab(&mut app, "COMMIT", "Not run: the connection dropped, and its transaction with it");
+        app.render().unwrap().save(out.join(format!("reconnect-transaction-{name}.png"))).unwrap();
+
+        run_in_new_tab(&mut app, "SET search_path TO public", "Done ·");
+        let id = console_id(&mut app, true);
+        run_sql(&format!("SELECT pg_terminate_backend({id})"));
+        run_in_new_tab(&mut app, "SELECT 1", "Not run: the connection dropped, and what you'd set on it");
+        app.render().unwrap().save(out.join(format!("reconnect-settings-{name}.png"))).unwrap();
+    }
+    run_sql(&format!("DROP TABLE {TABLE}"));
+}
+
+/// A server out of reach: the toolbar turns amber and says so, with Retry now
+/// in its buttons' place, and tries again; once it's back, they return and
+/// queries run (CONN-15, step 2; design/reconnect.html, C).
+#[test]
+fn postgres_a_server_out_of_reach_says_so_in_the_toolbar_until_it_s_back() {
+    out_of_reach_on("OTTOSQL_TEST_PG_WRITE");
+}
+
+#[test]
+fn mysql_a_server_out_of_reach_says_so_in_the_toolbar_until_it_s_back() {
+    out_of_reach_on("OTTOSQL_TEST_MYSQL");
+}
+
+/// A test server's connection, through a proxy in front of it.
+fn through_proxy(var: &str) -> Option<(ottosql::model::ConnectionConfig, String, Proxy)> {
+    let found = if var == "OTTOSQL_TEST_PG_WRITE" { writable_postgres() } else { writable_mysql(var) };
+    let (mut config, password) = found?;
+    let proxy = Proxy::to(&config.server.host, config.server.port);
+    config.server.host = "127.0.0.1".into();
+    config.server.port = proxy.port;
+    Some((config, password, proxy))
+}
+
+fn out_of_reach_on(var: &str) {
+    let Some((config, password, proxy)) = through_proxy(var) else { return };
+    ottosql::db::query::check_idle_after(std::time::Duration::ZERO);
+    let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1400.0, 800.0));
+    run_in_new_tab(&mut app, "SELECT 'before' AS said", "1 row ·");
+    assert!(app.query_by_label("New query").is_some());
+
+    proxy.cut();
+    proxy.refuse(true);
+    let started = std::time::Instant::now();
+    run_in_new_tab(&mut app, "SELECT 'after' AS said", "Lost the connection");
+    // Refused at once: not the pool's time limit waited out (found 2026-12-18).
+    assert!(started.elapsed() < std::time::Duration::from_secs(3), "{:?}", started.elapsed());
+    assert!(app.query_by_label("Couldn't reach the server").is_some(), "the run says why, plainly");
+    assert!(app.query_by_label("Retry now").is_some());
+    assert!(app.query_by_label("New query").is_none(), "Retry now in the buttons' place");
+    wait_for(&mut app, "trying again in");
+
+    // Back: Retry now gets through, or the next try does.
+    proxy.refuse(false);
+    if let Some(retry) = app.query_by_label("Retry now") {
+        retry.click();
+    }
+    wait_until(&mut app, "the toolbar's buttons back", |a| a.query_by_label("New query").is_some());
+    assert!(app.query_all_by_label_contains("Lost the connection").next().is_none());
+    run_in_new_tab(&mut app, "SELECT 'back' AS said", "1 row ·");
+    assert!(drew(&app, "back"));
+}
+
+/// The toolbar while the server's out of reach, at 2x.
+#[test]
+fn render_a_server_out_of_reach() {
+    let Some(out) = render_dir() else { return };
+    let Some((mut config, password)) = writable_postgres() else { return };
+    ottosql::db::query::check_idle_after(std::time::Duration::ZERO);
+    let proxy = Proxy::to(&config.server.host, config.server.port);
+    config.server.host = "127.0.0.1".into();
+    config.server.port = proxy.port;
+    for (theme, name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+        proxy.refuse(false);
+        let mut app =
+            workspace_with(config.clone(), Some(password.clone()), theme, 2.0, egui::vec2(1200.0, 800.0));
+        run_in_new_tab(&mut app, "SELECT 'before' AS said", "1 row ·");
+        proxy.cut();
+        proxy.refuse(true);
+        run_in_new_tab(&mut app, "SELECT 'after' AS said", "Lost the connection");
+        app.render().unwrap().save(out.join(format!("reconnect-lost-{name}.png"))).unwrap();
+    }
+}
+
+/// The user's case (2026-12-18): a table open, the server stopped, a column
+/// header clicked. The pool would wait out its time limit, as it takes a
+/// refused connection for a server starting up; in a second or two the
+/// toolbar says the server's out of reach instead, the sort's let go, and the
+/// rows stay. Once it's back, so's the toolbar.
+#[test]
+fn postgres_a_sort_while_the_server_s_down_gives_up_in_seconds() {
+    sort_while_down_on("OTTOSQL_TEST_PG_WRITE");
+}
+
+#[test]
+fn mysql_a_sort_while_the_server_s_down_gives_up_in_seconds() {
+    sort_while_down_on("OTTOSQL_TEST_MYSQL");
+}
+
+fn sort_while_down_on(var: &str) {
+    let Some((config, password, proxy)) = through_proxy(var) else { return };
+    const TABLE: &str = "ottosql_sort_down";
+    let outside = |sql: &str| if var == "OTTOSQL_TEST_PG_WRITE" { run_sql(sql) } else { mysql_run(var, sql) };
+    outside(&format!(
+        "DROP TABLE IF EXISTS {TABLE}; CREATE TABLE {TABLE} (id int PRIMARY KEY, v int); INSERT INTO {TABLE} VALUES (1, 3), (2, 1), (3, 2);"
+    ));
+    let mut app = workspace_with(config, Some(password), Theme::Light, 1.0, egui::vec2(1400.0, 800.0));
+    wait_until(&mut app, "the tables list", |a| {
+        a.query_by_role_and_label(Role::ListBoxOption, TABLE).is_some()
+    });
+    double_click(&mut app, Role::ListBoxOption, TABLE);
+    wait_until(&mut app, "the grid", |a| a.query_by_role_and_label(Role::Grid, TABLE).is_some());
+    settle(&mut app);
+
+    proxy.cut();
+    proxy.refuse(true);
+    let started = std::time::Instant::now();
+    click_header(&mut app, "v");
+    wait_until(&mut app, "the toolbar to say so", |a| {
+        a.query_all_by_label_contains("Lost the connection").next().is_some()
+    });
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    // Said plainly: the sort failed at once (MySQL), or was let go once the
+    // server was found out of reach, "These are the rows from before." (PostgreSQL).
+    let said = |a: &WorkspaceApp, text: &str| painted(a).iter().any(|(t, ..)| t.contains(text));
+    wait_until(&mut app, "the sort given up", |a| said(a, "Couldn't reach the server"));
+    assert!(!said(&app, "Sorting by"), "nothing left waiting");
+    assert!(!said(&app, "pool timed out"), "not the database library's words");
+    assert!(app.query_by_role_and_label(Role::Grid, TABLE).is_some(), "the rows stay");
+
+    proxy.refuse(false);
+    wait_until(&mut app, "the toolbar's buttons back", |a| a.query_by_label("New query").is_some());
+    outside(&format!("DROP TABLE {TABLE}"));
+}

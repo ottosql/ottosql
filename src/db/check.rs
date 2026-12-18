@@ -598,10 +598,7 @@ async fn read_only_within(
 }
 
 fn failed(err: sqlx::Error) -> Failure {
-    match err {
-        sqlx::Error::Database(db) => Failure::plain(db.message()),
-        other => Failure::plain(other.to_string()),
-    }
+    Failure::of(&err)
 }
 
 /// A plan as text: PostgreSQL's lines as they are, MySQL's table as rows of
