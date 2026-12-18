@@ -169,10 +169,12 @@ assets/          the bundled fonts and the app icon
 scripts/         rebuilding the fonts and icons, and the SSH test setup
 ```
 
-## Issues
+## Contributing
 
-Bug reports and ideas are welcome as [issues](https://github.com/ottosql/ottosql/issues). Pull
-requests aren't being taken for now.
+Bug reports and ideas are welcome as [issues](https://github.com/ottosql/ottosql/issues), and pull
+requests too. Contributions are taken under the MIT License, with every commit signed off:
+[CONTRIBUTING.md](CONTRIBUTING.md) says why and how. Please report security problems privately, from
+the repository's **Security** tab.
 
 ## Licence
 
