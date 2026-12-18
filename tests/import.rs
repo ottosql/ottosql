@@ -56,7 +56,12 @@ fn shows(app: &WorkspaceApp, text: &str) -> bool {
     app.query_all_by_label_contains(text).next().is_some()
 }
 
+/// Next, once it can be pressed. `checked` passes at once if the checks
+/// haven't started yet, so on a slow machine Next was clicked while still
+/// greyed out and nothing happened (found 2026-11-11, 1 run in 40 here; failed
+/// on CI's Windows 2026-12-18).
 fn next(app: &mut WorkspaceApp) {
+    wait_until(app, "Next to be ready", |a| button_enabled(a, "Next"));
     app.get_by_role_and_label(Role::Button, "Next").click();
     app.run_ok();
 }

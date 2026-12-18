@@ -126,7 +126,10 @@ fn a_rename_is_staged_until_commit_and_refuses_a_taken_name() {
 fn a_truncate_waits_for_the_tables_pointing_at_it() {
     let (_fx, db, mut app) = shop(Environment::Local);
     dialog(&mut app, "plans", "Truncate…");
-    assert!(shows(&app, "SQLite has no TRUNCATE, so this deletes every row: 3 rows."));
+    // The rows are counted after the dialog opens; it says "every row" until then.
+    wait_until(&mut app, "the row count", |a| {
+        shows(a, "SQLite has no TRUNCATE, so this deletes every row: 3 rows.")
+    });
     assert!(shows(&app, "customers has a key pointing at plans, and with foreign keys on"));
     assert!(!button_enabled(&app, "Stage truncate"), "the box isn't ticked for you");
     app.get_by_label("Empty customers first").click();
