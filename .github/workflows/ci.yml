@@ -63,5 +63,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
       - uses: Swatinem/rust-cache@v2
+      # --no-fail-fast: every failing test file shows, not only the first.
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast

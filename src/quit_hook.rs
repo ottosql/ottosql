@@ -11,8 +11,6 @@
 //! What the delegate reads and sets lives in the egui context, so each app,
 //! and each test's, keeps its own.
 
-use std::sync::OnceLock;
-
 use egui::{Context, Id};
 
 /// macOS's answer, from the app.
@@ -65,7 +63,8 @@ pub fn ask(ctx: &Context) -> Reply {
 }
 
 /// The context the delegate answers for: the app's, set at launch.
-static CONTEXT: OnceLock<Context> = OnceLock::new();
+#[cfg(target_os = "macos")]
+static CONTEXT: std::sync::OnceLock<Context> = std::sync::OnceLock::new();
 
 /// Gives winit's application delegate an `applicationShouldTerminate:`.
 /// Call once the event loop is running (eframe's creation callback), when the

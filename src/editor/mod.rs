@@ -442,8 +442,7 @@ fn paint_kept(ui: &Ui, edit: &egui::text_edit::TextEditOutput, text: &str, range
     let min = galley.layout_from_cursor(CCursor::new(a.chars().count()));
     let max = galley.layout_from_cursor(CCursor::new(b.chars().count()));
     let color = ui.visuals().selection.bg_fill.gamma_multiply(0.45);
-    for index in min.row..=max.row.min(galley.rows.len().saturating_sub(1)) {
-        let placed = &galley.rows[index];
+    for (index, placed) in galley.rows.iter().enumerate().take(max.row + 1).skip(min.row) {
         let left = if index == min.row { placed.row.x_offset(min.column) } else { 0.0 };
         let right = if index == max.row {
             placed.row.x_offset(max.column)

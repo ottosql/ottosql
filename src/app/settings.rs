@@ -477,7 +477,12 @@ impl SettingsState {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
         let now = pane.passwords.vault().map_or(KeyPlace::Computer, |v| v.lock());
-        let store = pane.store.get_or_insert_with(vault::store_running).clone();
+        let store = pane
+            .store
+            .get_or_insert_with(|| {
+                pane.passwords.vault().map_or_else(vault::store_running, |v| v.store_running())
+            })
+            .clone();
         let mut picked = None;
         row(ui, p, "Locked to", |ui| {
             ui.vertical(|ui| {

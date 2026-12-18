@@ -686,16 +686,18 @@ mod tests {
         let mut d = Draft::new();
         d.host = "127.0.0.1".into();
         d.port = port.to_string();
-        d.timeout = "3".into();
+        d.timeout = "10".into();
         let cfg = d.to_config(false).unwrap();
         let err = test(&cfg, None).await.unwrap_err();
         assert_eq!(err.message, format!("Connection refused by 127.0.0.1:{port}"));
 
-        // Opening must fail just as fast and as precisely, not retry until a pool timeout.
+        // Opening must fail just as fast and as precisely, not retry until the pool's 10 s timeout.
+        // Windows says a connection was refused only after about 2 s of its own retries, so the
+        // bound sits between that and the timeout.
         let started = Instant::now();
         let err = open(&cfg, None).await.err().unwrap();
         assert_eq!(err.message, format!("Connection refused by 127.0.0.1:{port}"));
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
     }
 
     #[tokio::test]

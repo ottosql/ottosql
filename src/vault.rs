@@ -57,6 +57,12 @@ pub trait KeySource: Send + Sync {
     fn forget(&self) -> Result<(), String> {
         Ok(())
     }
+
+    /// Whether whatever keeps the key answers at all, before anything is
+    /// moved to it. Most always do.
+    fn running(&self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub struct Vault {
@@ -103,6 +109,13 @@ impl Vault {
     /// A vault whose store and this computer each give a key or refuse, for tests.
     pub fn with_keys(store: Result<[u8; 32], String>, computer: Result<[u8; 32], String>) -> Self {
         Self::with(Box::new(Fixed(store)), Box::new(Fixed(computer)), None)
+    }
+
+    /// Whether its credential store answers at all: on Linux there may be
+    /// none running. A test's vault answers for itself, so tests never ask the
+    /// computer's own.
+    pub fn store_running(&self) -> Result<(), String> {
+        self.store.running()
     }
 
     /// A vault that can't reach either key, for tests.
@@ -316,6 +329,10 @@ impl KeySource for CredentialStore {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    fn running(&self) -> Result<(), String> {
+        store_running()
     }
 }
 
