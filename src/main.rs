@@ -12,6 +12,9 @@ use ottosql::secrets::FileSecrets;
 use ottosql::settings::Settings;
 
 fn main() -> eframe::Result {
+    // Velopack's install, update and uninstall steps run first, and may end the process here.
+    // In a copy it didn't install, as under `cargo run`, it does nothing.
+    velopack::VelopackApp::build().run();
     // Before anything reads the folder.
     let adopt_warning = Library::adopt_old_folder();
     let path = Library::default_path().unwrap_or_else(|| "connections.json".into());

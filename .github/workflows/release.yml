@@ -1,0 +1,204 @@
+# Builds OttoSQL for macOS (one app for Apple silicon and Intel, as a .dmg), Windows and Linux (an
+# AppImage for glibc 2.28 and later: RHEL/Rocky/Alma 8+, Debian 10+, Ubuntu 20.04+), packages each
+# with Velopack (installers, portable copies, and the update packages the app updates itself from),
+# and drafts a GitHub release with them when a version tag is pushed: `git tag v0.1.0` and
+# `git push origin v0.1.0`, the tag matching Cargo.toml's version. Nothing is published until the
+# draft is: check it, then press Publish.
+#
+# Run by hand instead (Actions → Release → Run workflow), it only builds and packages, and keeps
+# the packages on the run's page for a week: a dry run.
+#
+# Unsigned for now. Signing goes in the Package step: on macOS --signAppIdentity,
+# --signInstallIdentity and --notaryProfile, with the certificates in a keychain; on Windows
+# --azureTrustedSignFile.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Must be the velopack crate's version in Cargo.toml.
+  VPK_VERSION: 1.2.161
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: From Cargo.toml, and the same as the tag
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $REF_NAME, but Cargo.toml says $version: make them match."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version"
+
+  package:
+    name: Package (${{ matrix.name }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Intel builds both: GitHub's Apple-silicon runners were often unavailable (2026-12).
+          - { name: macOS, os: macos-15-intel, channel: osx }
+          - { name: Windows, os: windows-latest, channel: win }
+          # The program itself is built in AlmaLinux 8 (the Build step); Ubuntu runs vpk.
+          - { name: Linux, os: ubuntu-22.04, channel: linux }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@v7
+      # Linux builds in a container with its own Rust (the Build step), so neither is needed there.
+      - uses: dtolnay/rust-toolchain@stable
+        if: runner.os != 'Linux'
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        if: runner.os != 'Linux'
+        with:
+          key: release
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Velopack's vpk
+        run: dotnet tool install -g vpk --version "$VPK_VERSION"
+
+      - name: Build
+        run: |
+          mkdir -p stage
+          case "$RUNNER_OS" in
+            macOS)
+              cargo build --release --locked --target aarch64-apple-darwin
+              cargo build --release --locked --target x86_64-apple-darwin
+              lipo -create -output stage/OttoSQL \
+                target/aarch64-apple-darwin/release/OttoSQL target/x86_64-apple-darwin/release/OttoSQL
+              lipo -info stage/OttoSQL
+              ;;
+            Windows)
+              cargo build --release --locked
+              cp target/release/OttoSQL.exe stage/
+              ;;
+            Linux)
+              # In AlmaLinux 8 (the manylinux_2_28 image), so the program needs glibc 2.28 and no
+              # newer: it runs on RHEL/Rocky/Alma 8 and 9, Debian 10 and later, Ubuntu 20.04 and
+              # later. fontconfig is the one library it links; X11, Wayland and the rest it loads
+              # when it runs, and SQLite is built in.
+              docker run --rm -v "$PWD:/src" -w /src -e CARGO_TERM_COLOR \
+                quay.io/pypa/manylinux_2_28_x86_64 bash -euo pipefail -c '
+                  dnf install -y -q fontconfig-devel
+                  curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
+                  . "$HOME/.cargo/env"
+                  CARGO_TARGET_DIR=/build cargo build --release --locked
+                  install -m 755 /build/release/OttoSQL /src/stage/OttoSQL
+                  chown '"$(id -u):$(id -g)"' /src/stage/OttoSQL
+                '
+              need=$(objdump -T stage/OttoSQL | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+              echo "The program needs $need at most."
+              if [ "$(printf '%s\n' "$need" GLIBC_2.28 | sort -V | tail -1)" != GLIBC_2.28 ]; then
+                echo "::error::It needs $need, newer than the 2.28 the download page promises."
+                exit 1
+              fi
+              ;;
+          esac
+
+      # The last release's packages, so this one's can be deltas from it. None the first time.
+      - name: The last release
+        env:
+          REPO_URL: https://github.com/${{ github.repository }}
+          VPK_TOKEN: ${{ github.token }}
+        run: |
+          vpk download github --repoUrl "$REPO_URL" --channel "$CHANNEL" --pre -o releases \
+            || echo "No earlier release, so full packages only."
+
+      - name: Package
+        run: |
+          common=(--packId OttoSQL --packVersion "$VERSION" --packDir stage --packTitle OttoSQL
+                  --channel "$CHANNEL" --outputDir releases)
+          case "$RUNNER_OS" in
+            macOS)
+              # No --runtime: the package then names no architecture (rid "osx"), right for one app
+              # that runs on both; the .pkg allows x86_64 and arm64 whatever it's given (checked).
+              vpk pack "${common[@]}" --mainExe OttoSQL \
+                --icon assets/icon/ottosql.icns --bundleId dev.ottosql.ottosql
+              # The download Mac users expect: the app beside a shortcut to Applications, to drag
+              # across. The same app as the portable zip's, so it updates itself wherever it goes.
+              dmg=$(mktemp -d)
+              ditto -x -k releases/OttoSQL-osx-Portable.zip "$dmg"
+              ln -s /Applications "$dmg/Applications"
+              hdiutil create -volname OttoSQL -srcfolder "$dmg" -ov -format UDZO releases/OttoSQL.dmg
+              ;;
+            Windows)
+              vpk pack "${common[@]}" --mainExe OttoSQL.exe --icon assets/icon/ottosql.ico
+              ;;
+            Linux)
+              vpk pack "${common[@]}" --mainExe OttoSQL \
+                --icon assets/icon/png/ottosql-512.png --categories Development
+              ;;
+          esac
+          ls -la releases
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.channel }}
+          path: releases/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Draft the release
+    if: github.ref_type == 'tag'
+    needs: [version, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: dist
+      - name: Draft it, with every system's packages
+        run: |
+          files=()
+          for f in dist/*/*; do
+            name=$(basename "$f")
+            # Earlier versions' packages came down only to make deltas; they stay in their releases.
+            case "$name" in
+              OttoSQL-*.nupkg) [[ "$name" == "OttoSQL-$VERSION-"* ]] || continue ;;
+            esac
+            files+=("$f")
+          done
+          printf '%s\n' "${files[@]}"
+          gh release create "$TAG" --draft --prerelease --verify-tag --title "OttoSQL $VERSION" \
+            --notes "A test build, not signed yet: on macOS, right-click OttoSQL and choose Open the first time; on Windows, choose More info, then Run anyway." \
+            "${files[@]}"
