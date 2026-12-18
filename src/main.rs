@@ -19,7 +19,11 @@ fn main() -> eframe::Result {
     let adopt_warning = Library::adopt_old_folder();
     let path = Library::default_path().unwrap_or_else(|| "connections.json".into());
     let (settings, settings_warning) = Settings::load(Settings::beside(&path));
-    let (library, library_warning) = Library::load(path.clone());
+    // The first launch: nothing saved yet, so a sample to try the app on, a
+    // SQLite file with nothing to install (design/sample-database.html, A).
+    let first_launch = !path.exists();
+    let (mut library, library_warning) = Library::load(path.clone());
+    let sample_failure = if first_launch { ottosql::sample::add_shop(&mut library).err() } else { None };
     // The windows open when the app last quit, to open again (WIN-8). The main
     // window shows Connections, or the first of them, where it was.
     let (last_session, saved, session_warning) = LastSession::load(LastSession::beside(&path));
@@ -86,6 +90,9 @@ fn main() -> eframe::Result {
             let mut app = ConnectApp::new(library, warning, Arc::new(secrets))
                 .with_settings(settings)
                 .with_last_session(last_session, reopen);
+            if let Some(failure) = sample_failure {
+                app = app.with_sample_failure(failure);
+            }
             // The macOS menu bar, with Settings… in the app menu.
             match ottosql::app::menu::MenuBar::install(&cc.egui_ctx) {
                 Ok(menu) => app = app.with_menu(menu),

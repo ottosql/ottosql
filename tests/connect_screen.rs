@@ -13,6 +13,49 @@ use ottosql::library::Library;
 use ottosql::model::{Driver, Environment, MyTls, PgSsl};
 use ottosql::secrets::SecretStore;
 
+/// The first launch opens on the sample, a shop on a SQLite file beside the
+/// library, and Enter opens its tables, nothing typed (design/sample-database.html, A).
+#[test]
+fn the_first_launch_opens_on_the_sample() {
+    let fx = Fixture::new();
+    let (mut library, _) = Library::load(fx.library_path());
+    ottosql::sample::add_shop(&mut library).unwrap();
+    let mut harness = fx.harness(Theme::Light);
+    let path = fx.library_path().with_file_name("sample.sqlite3");
+    assert_eq!(harness.get_by_label("Database file").value(), Some(path.display().to_string()));
+    harness.key_press(egui::Key::Enter);
+    wait_until(&mut harness, "the shop's tables", |a| {
+        a.state().window_count() == 1
+            && ["customers", "orders", "order_items", "products"]
+                .iter()
+                .all(|t| a.query_by_role_and_label(egui::accesskit::Role::ListBoxOption, t).is_some())
+    });
+}
+
+/// A first launch whose sample couldn't be made opens on a new PostgreSQL
+/// form, and says so over it under its own heading, not the library's
+/// (design/sample-failed-heading.html, B).
+#[test]
+fn a_sample_that_can_t_be_made_says_so_over_the_form() {
+    let fx = Fixture::new();
+    let harness = fx.harness_then(Theme::Light, OperatingSystem::Nix, 1.0, |app| {
+        app.with_sample_failure(unopenable_sample())
+    });
+    assert!(harness.query_by_label("The sample database couldn't be made").is_some());
+    let line = "SQLite: unable to open database file. OttoSQL tries again at the next launch.";
+    assert!(harness.query_by_label(line).is_some());
+    assert!(harness.query_by_label("The connection library needs attention").is_none());
+    assert_eq!(harness.get_by_label("Port").value().as_deref(), Some("5432"));
+}
+
+/// What the first launch says when SQLite can't open the sample's file.
+fn unopenable_sample() -> ottosql::sample::ShopFailure {
+    ottosql::sample::ShopFailure {
+        heading: "The sample database couldn't be made",
+        reason: "SQLite: unable to open database file".into(),
+    }
+}
+
 #[test]
 fn empty_library_opens_on_a_new_postgres_form() {
     let fx = Fixture::new();
@@ -79,6 +122,7 @@ fn connect_saves_first_and_keeps_the_password_out_of_the_file() {
     set_text(&mut harness, "Host", "127.0.0.1");
     set_text(&mut harness, "Port", &port.to_string());
     assert_eq!(harness.get_by_label("Host").value().as_deref(), Some("127.0.0.1"));
+    type_into(&mut harness, "User", "postgres");
     type_into(&mut harness, "Password", "hunter2");
 
     harness.get_by_label("Connect").click();
@@ -145,11 +189,6 @@ fn mysql_and_mariadb_name_their_database() {
         // The message went with the mistake.
         assert!(harness.query_by_label("Database is required.").is_none(), "{driver}");
     }
-    let fx = Fixture::new();
-    let mut harness = fx.harness(Theme::Light);
-    harness.get_by_label("Save").click();
-    harness.run_ok();
-    assert!(fx.library_path().exists(), "PostgreSQL saves without one");
 }
 
 #[test]
@@ -232,9 +271,66 @@ fn render_the_bands() {
     }
 }
 
+/// PostgreSQL's User asks for a name, and the form won't go on without one:
+/// there's no default to stand in (2026-12-18; "postgres" showed before, and
+/// the computer's login name went). A database it doesn't need: the user's own.
+#[test]
+fn an_empty_postgres_user_asks_for_a_name() {
+    let fx = Fixture::new();
+    let mut harness = fx.harness(Theme::Light);
+    assert!(painted(&harness).iter().any(|(text, ..)| text == "<your username>"));
+    harness.get_by_label("Save").click();
+    harness.run_ok();
+    assert!(harness.query_by_label("User is required.").is_some());
+    assert!(!fx.library_path().exists());
+    type_into(&mut harness, "User", "postgres");
+    harness.get_by_label("Save").click();
+    harness.run_ok();
+    assert!(fx.library_path().exists(), "saved without a database");
+    assert!(harness.query_by_label("User is required.").is_none(), "the message went with the mistake");
+}
+
+/// The first launch on a new computer: the sample, the window at the size it
+/// first opens at, on a Mac, at 2x; then a new PostgreSQL form, connected to
+/// with User empty.
+#[test]
+fn render_a_first_launch() {
+    let Some(out) = render_dir() else { return };
+    let fx = Fixture::new();
+    let (mut library, _) = Library::load(fx.library_path());
+    ottosql::sample::add_shop(&mut library).unwrap();
+    for (theme, name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+        let mut harness = fx.harness_with(theme, OperatingSystem::Mac, 2.0);
+        harness.set_size(egui::vec2(1200.0, 800.0));
+        harness.run_ok();
+        harness.render().unwrap().save(out.join(format!("connect-first-launch-{name}.png"))).unwrap();
+        harness.get_by_label("New connection").click();
+        harness.run_ok();
+        harness.get_by_label("Connect").click();
+        harness.run_ok();
+        harness.render().unwrap().save(out.join(format!("connect-user-required-{name}.png"))).unwrap();
+    }
+}
+
+/// The first launch, its sample not made, at 2x.
+#[test]
+fn render_a_sample_that_can_t_be_made() {
+    let Some(out) = render_dir() else { return };
+    let fx = Fixture::new();
+    for (theme, name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+        let mut harness = fx.harness_then(theme, OperatingSystem::Mac, 2.0, |app| {
+            app.with_sample_failure(unopenable_sample())
+        });
+        harness.set_size(egui::vec2(1200.0, 800.0));
+        harness.run_ok();
+        harness.render().unwrap().save(out.join(format!("connect-sample-failed-{name}.png"))).unwrap();
+    }
+}
+
 /// A form with SSH switched on, saved, as a connection to come back to.
 fn saved_over_ssh(fx: &Fixture) -> App {
     let mut harness = fx.harness(Theme::Light);
+    type_into(&mut harness, "User", "postgres");
     harness.get_by_label("Connect over SSH").click();
     harness.run_ok();
     set_text(&mut harness, "SSH host", "ssh.example.com");
@@ -270,6 +366,7 @@ fn ssh_says_ssh_and_nothing_else() {
     assert!(identity.right() <= choose.left());
 
     // A host is needed, and it says which.
+    type_into(&mut harness, "User", "postgres");
     harness.get_by_label("Save").click();
     harness.run_ok();
     assert!(harness.query_by_label("SSH host is required when SSH is on.").is_some());

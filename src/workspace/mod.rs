@@ -4666,9 +4666,7 @@ fn table_strip(ui: &mut Ui, p: &Palette, open: &mut OpenTable, conditions: Optio
 
 /// Why the Filters panel can't describe rows here, in its words; `None` when it can.
 fn filter_blocker(ctx: &egui::Context) -> Option<String> {
-    ai_panel::blocker(ctx).map(|_| {
-        "To describe the rows, set up the AI in Settings. Picking conditions works without it.".to_owned()
-    })
+    ai_panel::blocker(ctx).map(|blocker| blocker.says("to describe the rows"))
 }
 
 /// What the note over an empty grid was asked to do.

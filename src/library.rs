@@ -180,6 +180,7 @@ mod tests {
 
         let mut draft = Draft::new();
         draft.name = "app".into();
+        draft.user = "app".into();
         draft.password = Some("s3cret".into());
         let cfg = draft.to_config(false).unwrap();
         lib.upsert(cfg.clone());

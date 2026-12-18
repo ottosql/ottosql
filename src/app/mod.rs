@@ -435,6 +435,33 @@ impl ConnectApp {
         }
     }
 
+    /// The first launch's sample isn't there: says so where the form's answers
+    /// show, under its own heading (design/sample-failed-heading.html, B). A
+    /// problem already shown keeps its heading, and the sample's line joins it.
+    pub fn with_sample_failure(mut self, failure: crate::sample::ShopFailure) -> Self {
+        let line = format!("{}. OttoSQL tries again at the next launch.", failure.reason);
+        if let Some(view) = self.views.get_mut(&ViewportId::ROOT) {
+            match &mut view.banner {
+                Some(banner) => {
+                    let joined = format!("{}: {line}", failure.heading);
+                    banner.hint = Some(match banner.hint.take() {
+                        Some(hint) => format!("{hint}\n{joined}"),
+                        None => joined,
+                    });
+                }
+                None => {
+                    view.banner = Some(Banner {
+                        ok: false,
+                        title: failure.heading.into(),
+                        hint: Some(line),
+                        trust: None,
+                    })
+                }
+            }
+        }
+        self
+    }
+
     /// Settings loaded from disk, saved back when they change. Without
     /// this, they live in memory.
     pub fn with_settings(mut self, settings: Settings) -> Self {

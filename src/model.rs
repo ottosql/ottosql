@@ -45,9 +45,12 @@ impl Driver {
         }
     }
 
-    pub fn default_user(self) -> &'static str {
+    /// What the User box shows while it's empty: MySQL's and MariaDB's own
+    /// default, which an empty box signs in as; PostgreSQL has none, so it
+    /// asks for one, and the form won't go on without it (2026-12-18).
+    pub fn user_hint(self) -> &'static str {
         match self {
-            Driver::Postgres => "postgres",
+            Driver::Postgres => "<your username>",
             Driver::Mysql | Driver::Mariadb => "root",
             Driver::Sqlite => "",
         }
@@ -286,6 +289,7 @@ impl ConnectionConfig {
 pub enum Field {
     Host,
     Port,
+    User,
     Database,
     Timeout,
     Path,
@@ -448,6 +452,11 @@ impl Draft {
                 return Err(Invalid::new(Field::Host, "Host is required."));
             }
             server.port = parse_port(&self.port, Field::Port)?;
+            // PostgreSQL has no user to stand in for an empty one; MySQL's and
+            // MariaDB's is root, which their box shows (2026-12-18).
+            if self.driver == Driver::Postgres && server.user.is_empty() {
+                return Err(Invalid::new(Field::User, "User is required."));
+            }
             // MySQL and MariaDB with none would put every database's tables in one
             // list; PostgreSQL's default is the user's own (decided 2026-11-13).
             let needs_database = match self.driver {
@@ -531,6 +540,7 @@ mod tests {
     fn draft_round_trips_through_config() {
         let mut d = Draft::new();
         d.name = "app".into();
+        d.user = "app".into();
         d.database = "app".into();
         d.environment = Environment::Prod;
         let cfg = d.to_config(false).unwrap();
@@ -568,6 +578,8 @@ mod tests {
         d.port = "99999".into();
         assert_eq!(d.to_config(false).unwrap_err().field, Field::Port);
         d.port = "5432".into();
+        assert_eq!(d.to_config(false).unwrap_err().field, Field::User, "PostgreSQL has none to stand in");
+        d.user = "app".into();
         d.timeout = "0".into();
         assert_eq!(d.to_config(false).unwrap_err().field, Field::Timeout);
         d.timeout = "10".into();
@@ -622,6 +634,7 @@ mod tests {
     #[test]
     fn password_saved_tracks_edits() {
         let mut d = Draft::new();
+        d.user = "app".into();
         assert!(d.to_config(true).unwrap().password_saved);
         d.password = Some(String::new());
         assert!(!d.to_config(true).unwrap().password_saved);

@@ -85,6 +85,8 @@ pub enum Event {
 // Each names what's missing, so "No" is part of every name, not a prefix to drop.
 #[allow(clippy::enum_variant_names)]
 pub enum Blocker {
+    /// No key saved for any provider yet: the panel asks for one from any.
+    NoKeys,
     NoKey(Provider),
     NoModel(Provider),
     /// Custom, with no address yet.
@@ -93,13 +95,32 @@ pub enum Blocker {
     NoEndpointModel,
 }
 
+impl Blocker {
+    /// What to set up in Settings, and what for: "to use the panel".
+    pub fn says(self, what_for: &str) -> String {
+        match self {
+            Blocker::NoKeys => format!("Add an API key from any provider in Settings → AI {what_for}."),
+            Blocker::NoKey(provider) => {
+                format!("Add your {} API key in Settings → AI {what_for}.", provider.name())
+            }
+            Blocker::NoModel(provider) => {
+                format!("Check your {} key in Settings → AI, then pick a model.", provider.name())
+            }
+            Blocker::NoEndpoint => format!("Add your endpoint's address in Settings → AI {what_for}."),
+            Blocker::NoEndpointModel => "Check your endpoint in Settings → AI, then pick a model.".to_owned(),
+        }
+    }
+}
+
 pub fn blocker(ctx: &egui::Context) -> Option<Blocker> {
     let settings = settings::ai(ctx);
+    let service = ai::service(ctx);
     let through = settings.endpoint().is_some();
     if settings.provider == Provider::Custom && !through {
         Some(Blocker::NoEndpoint)
-    } else if !ai::service(ctx).has_key(&settings) {
-        Some(Blocker::NoKey(settings.provider))
+    } else if !service.has_key(&settings) {
+        // Named only once there are keys, one of them another provider's.
+        Some(if service.keys.count() == 0 { Blocker::NoKeys } else { Blocker::NoKey(settings.provider) })
     } else if settings.model().is_none() {
         Some(if through { Blocker::NoEndpointModel } else { Blocker::NoModel(settings.provider) })
     } else {
@@ -350,18 +371,7 @@ impl AiPane {
     }
 
     fn blocked(&self, ui: &mut Ui, p: &Palette, blocker: Blocker, events: &mut Vec<Event>) {
-        let text = match blocker {
-            Blocker::NoKey(provider) => {
-                format!("Add your {} API key in Settings → AI to use the panel.", provider.name())
-            }
-            Blocker::NoModel(provider) => {
-                format!("Check your {} key in Settings → AI, then pick a model.", provider.name())
-            }
-            Blocker::NoEndpoint => {
-                "Add your endpoint's address in Settings → AI to use the panel.".to_owned()
-            }
-            Blocker::NoEndpointModel => "Check your endpoint in Settings → AI, then pick a model.".to_owned(),
-        };
+        let text = blocker.says("to use the panel");
         ui.label(RichText::new(text).font(sans(12.5)).color(p.fg));
         ui.add_space(4.0);
         if widgets::button(ui, p, Kind::Outline, "Open Settings → AI", true).clicked() {

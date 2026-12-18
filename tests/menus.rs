@@ -355,6 +355,21 @@ fn the_tab_keys_go_round_and_jump() {
     assert_eq!(tab_in_front(&app), "customers", "no ninth tab: nothing moves");
 }
 
+/// Window → Go to Tab names each place's tab as the tab says; a place with no
+/// tab stays "Tab 3", grey ("Tab 1", "Tab 2" for all until 2026-12-18).
+#[test]
+fn go_to_tab_names_each_tab_as_the_tab_does() {
+    use Command::*;
+    let (_fx, _db, mut app) = shop();
+    open(&mut app, "customers");
+    press(&mut app, ottosql::workspace::NEW_QUERY);
+    let s = state(&app);
+    assert_eq!(s.name_of(Tab(1)), Some("customers"));
+    assert_eq!(s.name_of(Tab(2)), Some("Query 1"));
+    assert_eq!(s.name_of(Tab(3)), None, "called Tab 3");
+    assert!(!s.is_lit(Tab(3)));
+}
+
 #[test]
 fn the_tab_keys_wait_for_a_cell_being_edited() {
     let (_fx, _db, mut app) = shop();
@@ -723,6 +738,22 @@ fn the_strip_says_the_tab_keys_for_this_system() {
     );
 }
 
+/// The strip's Go to Tab shows the tabs' names, each with its key.
+#[test]
+fn the_strip_s_go_to_tab_shows_the_tabs_names() {
+    let (_fx, mut app) = app_on(OperatingSystem::Windows);
+    connect(&mut app);
+    double_click(&mut app, Role::ListBoxOption, "plans");
+    wait_until(&mut app, "its tab", |a| a.query_by_role_and_label(Role::Tab, "plans").is_some());
+    open_menu(&mut app, "Window");
+    app.get_by_role_and_label(Role::Button, "Go to Tab").click();
+    app.run_ok();
+    let plans = app.get_by_role_and_label(Role::Button, "plans");
+    assert_eq!(plans.accesskit_node().data().keyboard_shortcut(), Some("Ctrl+1"));
+    let second = app.get_by_role_and_label(Role::Button, "Tab 2");
+    assert!(second.accesskit_node().is_disabled(), "no second tab");
+}
+
 /// What the key reads as here: tests run on macOS as often as not, and the key follows the build.
 fn expected_next_tab() -> String {
     let ctx = egui::Context::default();
@@ -846,5 +877,15 @@ fn render_the_strip() {
             app.key_press(Key::Escape);
             app.run_ok();
         }
+        // Go to Tab, named after the tabs.
+        app.get_by_role_and_label(Role::Button, "File").click();
+        app.run_ok();
+        app.get_by_role_and_label(Role::Button, "New Query Tab").click();
+        wait_until(&mut app, "a query tab", |a| a.query_by_role_and_label(Role::Tab, "Query 1").is_some());
+        app.get_by_role_and_label(Role::Button, "Window").click();
+        app.run_ok();
+        app.get_by_role_and_label(Role::Button, "Go to Tab").click();
+        app.run_ok();
+        app.render().unwrap().save(dir.join(format!("strip-go-to-tab-{name}.png"))).unwrap();
     }
 }

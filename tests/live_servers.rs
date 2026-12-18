@@ -53,6 +53,19 @@ async fn postgres_handshake() {
     handshake("OTTOSQL_TEST_PG", Driver::Postgres, "PostgreSQL ").await;
 }
 
+/// An empty User goes as it is, and the server says what's missing (2026-12-18).
+#[tokio::test]
+async fn postgres_with_no_user_says_one_is_needed() {
+    let Some((mut config, password)) = config_from_env("OTTOSQL_TEST_PG_WRITE", Driver::Postgres) else {
+        eprintln!("OTTOSQL_TEST_PG_WRITE not set; skipping");
+        return;
+    };
+    config.server.user.clear();
+    let refused = db::test(&config, Some(password)).await.unwrap_err();
+    eprintln!("{refused:?}");
+    assert!(refused.message.contains("no PostgreSQL user name"), "{refused:?}");
+}
+
 #[tokio::test]
 async fn mysql_handshake() {
     handshake("OTTOSQL_TEST_MYSQL", Driver::Mysql, "M").await;

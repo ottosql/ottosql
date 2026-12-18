@@ -85,6 +85,9 @@ fn body(api: &FakeApi, n: usize) -> Value {
     serde_json::from_str(&request[request.find("\r\n\r\n").unwrap() + 4..]).unwrap()
 }
 
+/// What the panel says before any provider has a key.
+const NO_KEYS: &str = "Add an API key from any provider in Settings → AI to use the panel.";
+
 /// The AI set up with an Anthropic key, talking to `api`.
 fn set_up(app: &mut WorkspaceApp, api: &FakeApi) {
     let keys = ApiKeys::in_memory();
@@ -147,7 +150,7 @@ fn a_query_tab_opens_with_the_ai_panel_saying_what_to_set_up() {
         app.get_by_role_and_label(Role::Button, "Ask AI").accesskit_node().toggled()
             == Some(egui::accesskit::Toggled::True)
     };
-    assert!(app.query_by_label("Add your Anthropic API key in Settings → AI to use the panel.").is_some());
+    assert!(app.query_by_label(NO_KEYS).is_some());
     assert!(lit(&app));
     app.get_by_label("Open Settings → AI").click();
     app.run_ok();
@@ -497,9 +500,22 @@ fn with_no_provider_set_up_ask_ai_leads_to_settings() {
     let (_fx, _db, mut app) = sample(Environment::Local);
     query(&mut app, "select 1");
     assert!(app.query_by_label_contains("Ask AI").is_some(), "the button stays");
-    assert!(app.query_by_label_contains("API key in Settings").is_some());
+    // No key yet: any provider's will do, so none is named.
+    assert!(app.query_by_label(NO_KEYS).is_some());
     assert!(app.query_by_label("Open Settings → AI").is_some());
     assert!(app.query_by_label("Message the AI").is_none());
+    // Another provider's key, not the picked one's: the picked one is named.
+    let keys = ApiKeys::in_memory();
+    keys.set(Provider::OpenAi, "sk-test").unwrap();
+    ai::install(&app.ctx, Service { keys, api: Api::at("http://127.0.0.1:9") });
+    app.run_ok();
+    assert!(app.query_by_label("Add your Anthropic API key in Settings → AI to use the panel.").is_some());
+    // That provider picked, its models not listed yet: one to pick.
+    let mut ai_now = settings::ai(&app.ctx);
+    ai_now.provider = Provider::OpenAi;
+    settings::set_ai(&app.ctx, ai_now);
+    app.run_ok();
+    assert!(app.query_by_label("Check your OpenAI key in Settings → AI, then pick a model.").is_some());
 }
 
 fn type_key(app: &mut App, key: &str) {
@@ -1296,7 +1312,8 @@ fn a_card_s_copy_is_an_icon_that_stays_at_its_right() {
     assert!(app.query_by_label("Copied the SQL").is_some());
 }
 
-/// The panel open with nothing selected, showing its hint, at 2x.
+/// The panel open with nothing selected, showing its hint, at 2x; and
+/// before any key, saying what to set up.
 #[test]
 fn render_ai_panel_empty() {
     let Some(out) = render_dir() else { return };
@@ -1308,9 +1325,11 @@ fn render_ai_panel_empty() {
         wait_until(&mut app, "the tables list", |a| {
             a.query_by_role_and_label(Role::ListBoxOption, "plans").is_some()
         });
+        query(&mut app, "select 1");
+        app.render().unwrap().save(out.join(format!("ai-no-key-{name}.png"))).unwrap();
         let api = fake_api(Vec::new());
         set_up(&mut app, &api);
-        query(&mut app, "select 1");
+        app.run_ok();
         app.render().unwrap().save(out.join(format!("ai-empty-{name}.png"))).unwrap();
     }
 }
@@ -2183,7 +2202,10 @@ fn with_no_ai_the_panel_says_so_and_picking_still_works() {
     let (_fx, _db, mut app) = filters_panel(Environment::Local);
     ai::install(&app.ctx, Service { keys: ApiKeys::in_memory(), api: Api::default() });
     app.run_ok();
-    assert!(painted(&app).iter().any(|(t, ..)| t.contains("set up the AI in Settings")));
+    assert!(
+        app.query_by_label("Add an API key from any provider in Settings → AI to describe the rows.")
+            .is_some()
+    );
     assert!(app.query_by_role_and_label(Role::TextInput, "Describe the rows you want").is_none());
     app.get_by_label("Value").focus();
     app.run_ok();
@@ -2194,6 +2216,26 @@ fn with_no_ai_the_panel_says_so_and_picking_still_works() {
     app.get_by_label("Open Settings → AI").click();
     app.run_ok();
     assert!(app.state().actions.contains(&Action::AiSettings), "{:?}", app.state().actions);
+}
+
+/// The Where panel says what to set up as the AI panel does, for describing rows.
+#[test]
+fn the_where_panel_says_what_to_set_up_as_the_ai_panel_does() {
+    let (_fx, _db, mut app) = filters_panel(Environment::Local);
+    let says = |app: &WorkspaceApp, text: &str| app.query_by_label(text).is_some();
+    // Another provider's key, not the picked one's: the picked one is named.
+    let keys = ApiKeys::in_memory();
+    keys.set(Provider::OpenAi, "sk-test").unwrap();
+    ai::install(&app.ctx, Service { keys, api: Api::default() });
+    app.run_ok();
+    assert!(says(&app, "Add your Anthropic API key in Settings → AI to describe the rows."));
+    // That provider picked, its models not listed yet: one to pick.
+    let mut ai_now = settings::ai(&app.ctx);
+    ai_now.provider = Provider::OpenAi;
+    settings::set_ai(&app.ctx, ai_now);
+    app.run_ok();
+    assert!(says(&app, "Check your OpenAI key in Settings → AI, then pick a model."));
+    assert!(app.query_by_role_and_label(Role::TextInput, "Describe the rows you want").is_none());
 }
 
 #[test]

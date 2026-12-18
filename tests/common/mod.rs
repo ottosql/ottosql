@@ -70,13 +70,25 @@ impl Fixture {
     }
 
     pub fn harness_with(&self, theme: Theme, os: OperatingSystem, scale: f32) -> App {
-        self.launch(theme, os, scale, false)
+        self.launch(theme, os, scale, false, Box::new(|app| app))
+    }
+
+    /// The app as `harness_with` makes it, then given to `then` as `main` would
+    /// before it opens: told the first launch's sample failed, say.
+    pub fn harness_then(
+        &self,
+        theme: Theme,
+        os: OperatingSystem,
+        scale: f32,
+        then: impl FnOnce(ConnectApp) -> ConnectApp + 'static,
+    ) -> App {
+        self.launch(theme, os, scale, false, Box::new(then))
     }
 
     /// The app as it launches for real: reopening the windows saved beside the
     /// library, and saving those open there (WIN-8).
     pub fn reopening(&self) -> App {
-        self.launch(Theme::Light, OperatingSystem::Nix, 1.0, true)
+        self.launch(Theme::Light, OperatingSystem::Nix, 1.0, true, Box::new(|app| app))
     }
 
     /// The app with its passwords and AI keys in files beside the library,
@@ -105,7 +117,14 @@ impl Fixture {
         harness
     }
 
-    fn launch(&self, theme: Theme, os: OperatingSystem, scale: f32, reopening: bool) -> App {
+    fn launch(
+        &self,
+        theme: Theme,
+        os: OperatingSystem,
+        scale: f32,
+        reopening: bool,
+        then: Box<dyn FnOnce(ConnectApp) -> ConnectApp>,
+    ) -> App {
         let (library, warning) = Library::load(self.library_path());
         let (settings, _) = Settings::load(self.settings_path());
         let last_session = reopening.then(|| {
@@ -122,10 +141,10 @@ impl Fixture {
             .build_eframe(move |cc| {
                 ottosql::theme::install(&cc.egui_ctx);
                 let app = ConnectApp::new(library, warning, secrets).with_settings(settings);
-                match last_session {
+                then(match last_session {
                     Some((last_session, reopen)) => app.with_last_session(last_session, reopen),
                     None => app,
-                }
+                })
             });
         harness.ctx.set_theme(ThemePreference::from(theme));
         harness.run_ok();
@@ -139,6 +158,7 @@ pub fn server(name: &str, driver: Driver, env: Environment, host: &str, db: &str
     d.set_driver(driver);
     d.environment = env;
     d.host = host.into();
+    d.user = "app".into();
     d.database = db.into();
     d.to_config(false).unwrap()
 }

@@ -198,7 +198,7 @@ impl ConnectApp {
         ui.add_space(GAP);
         grid_row(ui, |ui| {
             field(ui, p, half, "User", |ui, l| {
-                widgets::input(ui, p, &mut d.user, text(l, d.driver.default_user(), false))
+                widgets::input(ui, p, &mut d.user, text(l, d.driver.user_hint(), invalid == Some(Field::User)))
             });
             field(ui, p, half, "Password", |ui, l| {
                 let mut buffer = d.password.clone().unwrap_or_default();

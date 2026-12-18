@@ -428,9 +428,10 @@ fn pg_options(cfg: &ConnectionConfig, password: Option<&str>) -> PgConnectOption
         });
     // A host starting with '/' is a Unix socket directory, as in libpq.
     opts = if s.host.starts_with('/') { opts.socket(&s.host) } else { opts.host(&s.host) };
-    if !s.user.is_empty() {
-        opts = opts.username(&s.user);
-    }
+    // What's typed, even nothing (the form asks for one, but a connection saved
+    // before it did may have none): left unset, sqlx would sign in as $PGUSER or
+    // the computer's login name, which the form doesn't show (decided 2026-12-18).
+    opts = opts.username(&s.user);
     if let Some(pw) = password.filter(|p| !p.is_empty()) {
         opts = opts.password(pw);
     }
@@ -686,6 +687,7 @@ mod tests {
         let mut d = Draft::new();
         d.host = "127.0.0.1".into();
         d.port = port.to_string();
+        d.user = "otto".into();
         d.timeout = "10".into();
         let cfg = d.to_config(false).unwrap();
         let err = test(&cfg, None).await.unwrap_err();
@@ -700,10 +702,23 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
     }
 
+    /// A user goes as typed; an empty one, saved before the form asked for
+    /// one, as it is, not as $PGUSER or the computer's login name (2026-12-18).
+    #[test]
+    fn the_user_goes_as_typed_even_empty() {
+        let mut d = Draft::new();
+        d.user = "otto".into();
+        let mut cfg = d.to_config(false).unwrap();
+        assert_eq!(pg_options(&cfg, None).get_username(), "otto");
+        cfg.server.user.clear();
+        assert_eq!(pg_options(&cfg, None).get_username(), "");
+    }
+
     #[tokio::test]
     async fn what_can_t_work_over_ssh_says_so_before_trying() {
         let refused = |change: fn(&mut Draft)| async move {
             let mut d = Draft::new();
+            d.user = "otto".into();
             d.ssh_enabled = true;
             d.ssh_host = "127.0.0.1".into();
             d.ssh_port = "1".into();

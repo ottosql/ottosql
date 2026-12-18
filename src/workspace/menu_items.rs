@@ -147,6 +147,10 @@ impl Workspace {
         s.light(PreviousTab, open > 1 && !in_cell);
         for place in 1..=9u8 {
             s.light(Tab(place), usize::from(place) <= open && !in_cell);
+            // Named as the tab is; a place with no tab stays "Tab 8", grey.
+            if let Some(tab) = self.tabs.get(usize::from(place) - 1) {
+                s.name(Tab(place), tab.title());
+            }
         }
         s
     }
