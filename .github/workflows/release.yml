@@ -1,5 +1,6 @@
 # Builds OttoSQL for macOS (one app for Apple silicon and Intel, as a .dmg), Windows and Linux (an
-# AppImage for glibc 2.28 and later: RHEL/Rocky/Alma 8+, Debian 10+, Ubuntu 20.04+), packages each
+# AppImage each for x86_64 and ARM64, for glibc 2.28 and later: RHEL/Rocky/Alma 8+, Debian 10+,
+# Ubuntu 20.04+), packages each
 # with Velopack (installers, portable copies, and the update packages the app updates itself from),
 # and drafts a GitHub release with them when a version tag is pushed: `git tag v0.1.0` and
 # `git push origin v0.1.0`, the tag matching Cargo.toml's version. Nothing is published until the
@@ -65,13 +66,19 @@ jobs:
           # Intel builds both: GitHub's Apple-silicon runners were often unavailable (2026-12).
           - { name: macOS, os: macos-15-intel, channel: osx }
           - { name: Windows, os: windows-latest, channel: win }
-          # The program itself is built in AlmaLinux 8 (the Build step); Ubuntu runs vpk.
-          - { name: Linux, os: ubuntu-22.04, channel: linux }
+          # Linux: the program is built in AlmaLinux 8 (the Build step), Ubuntu runs vpk. One channel
+          # per architecture, as an install updates from the channel it came from.
+          - { name: Linux x86_64, os: ubuntu-22.04, channel: linux-x64, rid: linux-x64,
+              image: quay.io/pypa/manylinux_2_28_x86_64 }
+          - { name: Linux ARM64, os: ubuntu-22.04-arm, channel: linux-arm64, rid: linux-arm64,
+              image: quay.io/pypa/manylinux_2_28_aarch64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
       VERSION: ${{ needs.version.outputs.version }}
       CHANNEL: ${{ matrix.channel }}
+      RID: ${{ matrix.rid }}
+      IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
       # Linux builds in a container with its own Rust (the Build step), so neither is needed there.
@@ -83,6 +90,13 @@ jobs:
         if: runner.os != 'Linux'
         with:
           key: release
+      # vpk makes the AppImage with mksquashfs, and the glibc check reads the program with objdump;
+      # GitHub's ARM machines don't come with them.
+      - name: Linux tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools binutils
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
@@ -105,12 +119,11 @@ jobs:
               cp target/release/OttoSQL.exe stage/
               ;;
             Linux)
-              # In AlmaLinux 8 (the manylinux_2_28 image), so the program needs glibc 2.28 and no
+              # In AlmaLinux 8 (a manylinux_2_28 image), so the program needs glibc 2.28 and no
               # newer: it runs on RHEL/Rocky/Alma 8 and 9, Debian 10 and later, Ubuntu 20.04 and
               # later. fontconfig is the one library it links; X11, Wayland and the rest it loads
               # when it runs, and SQLite is built in.
-              docker run --rm -v "$PWD:/src" -w /src -e CARGO_TERM_COLOR \
-                quay.io/pypa/manylinux_2_28_x86_64 bash -euo pipefail -c '
+              docker run --rm -v "$PWD:/src" -w /src -e CARGO_TERM_COLOR "$IMAGE" bash -euo pipefail -c '
                   dnf install -y -q fontconfig-devel
                   curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
                   . "$HOME/.cargo/env"
@@ -157,7 +170,7 @@ jobs:
               vpk pack "${common[@]}" --mainExe OttoSQL.exe --icon assets/icon/ottosql.ico
               ;;
             Linux)
-              vpk pack "${common[@]}" --mainExe OttoSQL \
+              vpk pack "${common[@]}" --mainExe OttoSQL --runtime "$RID" \
                 --icon assets/icon/png/ottosql-512.png --categories Development
               ;;
           esac
