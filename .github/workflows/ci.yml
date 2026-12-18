@@ -49,7 +49,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-latest }
+          # macos-latest (macOS 26 on Apple silicon) found no machine free twice on 2026-12-17 and 18;
+          # macOS 15 is Apple silicon too, with more machines.
+          - { name: macOS, os: macos-15 }
           - { name: Windows, os: windows-latest }
           - { name: Linux, os: ubuntu-latest }
     runs-on: ${{ matrix.os }}

@@ -154,7 +154,10 @@ fn a_new_table_s_columns_index_and_key_are_created_in_one_commit() {
     app.get_by_label("Table it points at").click();
     app.run_ok();
     pick(&mut app, "plans");
-    wait_until(&mut app, "plans' structure", |a| a.query_by_label("What plan_id points at").is_some());
+    // The box is there from the start, greyed out while plans' columns are read: wait for it to open.
+    wait_until(&mut app, "plans' structure", |a| {
+        a.query_by_label("What plan_id points at").is_some_and(|n| !n.accesskit_node().is_disabled())
+    });
     app.get_by_label("What plan_id points at").click();
     app.run_ok();
     pick(&mut app, "id");

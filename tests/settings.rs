@@ -182,19 +182,22 @@ fn the_weight_menu_offers_the_named_weights_the_font_has() {
     assert_eq!(weight(&app).as_deref(), Some("Medium"));
     assert_eq!(fonts::look(&app.ctx).editor.family, family("JetBrains Mono", 500));
 
-    // Menlo comes in Regular alone: the menu shows it, greyed out.
-    app.get_by_role_and_label(Role::ComboBox, "Font").click();
-    // Asked of the library: the list's "Reading installed fonts…" line can be
-    // out of view.
-    installed_fonts(&mut app);
-    app.get_by_label("Search fonts").type_text("Menlo");
-    app.run_ok();
-    app.get_by_role_and_label(Role::ListBoxOption, "Menlo").click();
-    app.run_ok();
-    assert_eq!(weight(&app).as_deref(), Some("Regular"));
-    assert!(app.get_by_role_and_label(Role::ComboBox, "Weight").accesskit_node().is_disabled());
-    // The weight picked stays, for a font that has it.
-    assert_eq!(app.state().settings().editor.weight, 500);
+    // Menlo comes in Regular alone: the menu shows it, greyed out. Menlo is macOS's own, and no
+    // font Linux and Windows both have comes in one weight only.
+    if cfg!(target_os = "macos") {
+        app.get_by_role_and_label(Role::ComboBox, "Font").click();
+        // Asked of the library: the list's "Reading installed fonts…" line can be
+        // out of view.
+        installed_fonts(&mut app);
+        app.get_by_label("Search fonts").type_text("Menlo");
+        app.run_ok();
+        app.get_by_role_and_label(Role::ListBoxOption, "Menlo").click();
+        app.run_ok();
+        assert_eq!(weight(&app).as_deref(), Some("Regular"));
+        assert!(app.get_by_role_and_label(Role::ComboBox, "Weight").accesskit_node().is_disabled());
+        // The weight picked stays, for a font that has it.
+        assert_eq!(app.state().settings().editor.weight, 500);
+    }
 }
 
 /// The slider went in steps of 10; a weight it saved between the menu's is
