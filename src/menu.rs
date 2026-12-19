@@ -92,6 +92,8 @@ pub enum Command {
     FullScreen,
     Exit,
     About,
+    /// Help → Third-Party Notices: the page the packages carry, in the browser.
+    Notices,
 }
 
 impl Command {
@@ -193,8 +195,14 @@ pub struct Menu {
 }
 
 /// The menus, in order. `mac` adds what only macOS has: its app menu, and the
-/// window controls it expects to find.
+/// window controls it expects to find. Third-Party Notices only where this copy
+/// came with the page (`notices::page`).
 pub fn menus(mac: bool) -> Vec<Menu> {
+    menus_with(mac, crate::notices::page().is_some())
+}
+
+/// [`menus`], told whether there's a notices page to offer.
+pub fn menus_with(mac: bool, notices: bool) -> Vec<Menu> {
     use Command::*;
     use Entry::{Check, Item, Separator as Line, Sub};
     use Native as N;
@@ -349,8 +357,18 @@ pub fn menus(mac: bool) -> Vec<Menu> {
         window.extend([Line, system(N::BringAllToFront)]);
     }
     all.push(Menu { title: "Window", entries: window });
-    // On macOS the system gives Help a box that finds any item.
-    let help = if mac { Vec::new() } else { vec![Item(About, "About OttoSQL")] };
+    // On macOS the system gives Help a box that finds any item, and About is in
+    // the app menu; elsewhere About comes last, as Windows apps have it.
+    let mut help = Vec::new();
+    if notices {
+        help.push(Item(Notices, "Third-Party Notices"));
+    }
+    if !mac {
+        if notices {
+            help.push(Line);
+        }
+        help.push(Item(About, "About OttoSQL"));
+    }
     all.push(Menu { title: "Help", entries: help });
     all
 }
@@ -369,7 +387,7 @@ impl MenuState {
     pub fn everywhere(ctx: &egui::Context) -> Self {
         use Command::*;
         let mut state = Self::default();
-        for command in [Settings, NewConnection, Connections, FullScreen, Exit, About] {
+        for command in [Settings, NewConnection, Connections, FullScreen, Exit, About, Notices] {
             state.light(command, true);
         }
         if ctx.input(|i| i.viewport().fullscreen).unwrap_or(false) {

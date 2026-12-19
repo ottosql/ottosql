@@ -216,6 +216,7 @@ impl WindowState {
             EditConnection => self.ask(Request::EditConnection),
             Exit => self.ask(Request::Exit),
             About => self.about = true,
+            Notices => crate::notices::open(ctx),
             FullScreen => {
                 let on = ctx.input(|i| i.viewport().fullscreen).unwrap_or(false);
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));

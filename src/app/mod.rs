@@ -1318,6 +1318,10 @@ impl ConnectApp {
             self.start_quit(ctx);
             return;
         }
+        if command == Command::Notices {
+            crate::notices::open(ctx);
+            return;
+        }
         if let Some(window) = self.windows.iter().find(|w| w.viewport == target) {
             window.state.lock().expect("window state").commands.push(command);
             return;

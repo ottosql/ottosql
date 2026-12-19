@@ -21,6 +21,7 @@ pub mod last_session;
 pub mod library;
 pub mod menu;
 pub mod model;
+pub mod notices;
 pub mod quit_hook;
 pub mod sample;
 pub mod secrets;

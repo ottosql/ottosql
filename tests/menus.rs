@@ -100,6 +100,35 @@ fn the_menus_come_in_the_order_decided() {
     assert_eq!(titles(false), &mac[1..]);
 }
 
+/// Help → Third-Party Notices, where the copy came with the page (a release
+/// package's): under macOS's Search box, and before About on Windows and Linux,
+/// which keeps it last. Built from source, Help is as it was (2026-12-19).
+#[test]
+fn help_offers_the_third_party_notices_where_there_is_a_page() {
+    let names = |menus: Vec<menu::Menu>| {
+        let help = menus.into_iter().find(|m| m.title == "Help").expect("a Help menu");
+        help.entries
+            .iter()
+            .map(|e| match e {
+                Entry::Item(_, name) => name.to_string(),
+                Entry::Separator => "—".to_owned(),
+                other => format!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let help = |mac, notices| names(menu::menus_with(mac, notices));
+    assert_eq!(help(true, true), ["Third-Party Notices"]);
+    assert_eq!(help(false, true), ["Third-Party Notices", "—", "About OttoSQL"]);
+    assert!(help(true, false).is_empty(), "the Search box macOS adds is all");
+    assert_eq!(help(false, false), ["About OttoSQL"]);
+    // These tests' program has no page beside it, so it gets the second kind.
+    assert_eq!(names(menu::menus(false)), ["About OttoSQL"]);
+    assert!(
+        MenuState::everywhere(&egui::Context::default()).is_lit(Command::Notices),
+        "lit wherever About is"
+    );
+}
+
 #[test]
 fn each_item_is_in_the_menus_once_and_only_two_keys_are_shared() {
     let all = all_commands(true);
