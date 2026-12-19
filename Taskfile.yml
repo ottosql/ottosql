@@ -22,6 +22,19 @@ tasks:
     cmds:
       - cargo test
 
+  notices:
+    desc: Write target/notices/THIRD-PARTY-NOTICES.html, the licences the release builds ship (scripts/notices.sh)
+    vars:
+      # The release workflow's version; installed under target/ the first time.
+      CARGO_ABOUT_VERSION: 0.9.3
+      CARGO_ABOUT: '{{.ROOT_DIR}}/target/tools/cargo-about/bin/cargo-about'
+    cmds:
+      - >-
+        "{{.CARGO_ABOUT}}" --version 2>/dev/null | grep -qx "cargo-about {{.CARGO_ABOUT_VERSION}}"
+        || cargo install --locked --force cargo-about --version {{.CARGO_ABOUT_VERSION}} --features cli
+        --root "{{.ROOT_DIR}}/target/tools/cargo-about"
+      - CARGO_ABOUT="{{.CARGO_ABOUT}}" scripts/notices.sh target/notices/THIRD-PARTY-NOTICES.html
+
   ssh-up:
     desc: Start an SSH server for trying and testing, with a PostgreSQL and a MySQL only it can reach
     cmds:

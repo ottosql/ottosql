@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OttoSQL @VERSION@: third-party notices</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d2330; --muted: #5d6676; --line: #d9dee7; --code: #f4f6f9; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e3e7ee; --muted: #98a1b0; --line: #343b48; --code: #1b2029; }
+  }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg);
+         max-width: 54rem; margin: 2.5rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.6rem; margin-bottom: 0.25rem; }
+  h2 { font-size: 1.25rem; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+  h3 { font-size: 1rem; margin: 1.75rem 0 0.25rem; }
+  p, li { max-width: 46rem; }
+  a { color: inherit; }
+  .muted { color: var(--muted); }
+  .overview { columns: 2; padding-left: 1.25rem; }
+  .used-by { list-style: none; padding: 0; margin: 0.25rem 0 0.75rem; font-size: 0.9rem; }
+  .used-by li { margin: 0.1rem 0; }
+  pre { background: var(--code); padding: 0.75rem 1rem; border-radius: 6px; font-size: 0.8rem;
+        white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Third-party notices</h1>
+<p class="muted">OttoSQL @VERSION@</p>
+<p>OttoSQL is free software under the GNU General Public License, version 3, in LICENSE.txt beside
+this file. Its source is at <a href="https://github.com/ottosql/ottosql">github.com/ottosql/ottosql</a>.</p>
+<p>It's built with the open-source software below, each under its own licence, and it includes the
+fonts listed at the end. Each licence's text follows, with what uses it.</p>
+
+<h2>Licences</h2>
+<ul class="overview">
+{{#each overview}}
+  <li><a href="#{{id}}">{{name}}</a>: {{count}}</li>
+{{/each}}
+  <li><a href="#fonts">Fonts</a></li>
+</ul>
+
+{{#each licenses}}
+{{#if first_of_kind}}
+<h2 id="{{id}}">{{name}}</h2>
+{{/if}}
+<ul class="used-by">
+{{#each used_by}}
+  <li><a href="{{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}}">{{crate.name}} {{crate.version}}</a>{{#if crate.authors}} <span class="muted">· {{#each crate.authors}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}</span>{{/if}}</li>
+{{/each}}
+</ul>
+<pre>{{text}}</pre>
+{{/each}}
+
+<h2 id="fonts">Fonts</h2>
+<p>These fonts are part of the program, under the SIL Open Font License 1.1.</p>
+<!-- FONTS -->
+</body>
+</html>

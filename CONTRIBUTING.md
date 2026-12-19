@@ -48,6 +48,9 @@ sign-off. To add one to commits you've already made, then update the pull reques
   the latest stable Rust: if its clippy finds something yours doesn't, run `rustup update`.
 - Add or change tests for what you change. Most tests drive the app as a person would, through what
   a screen reader sees; `tests/` has plenty to copy from.
+- A new dependency must be under a licence `scripts/notices/about.toml` accepts, as the release
+  builds list every dependency's licence in the notices they ship and stop on any other.
+  `task notices` checks.
 - Keep a pull request to one change, and say in it what it does and why. For anything you can see,
   a screenshot helps.
 

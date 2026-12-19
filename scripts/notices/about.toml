@@ -1,0 +1,44 @@
+# The licences OttoSQL's own code may build on, for cargo-about: generating
+# THIRD-PARTY-NOTICES.html (scripts/notices.sh) fails on any crate whose
+# licence isn't here, so a new dependency's licence is looked at before it
+# ships. The code licences all let a GPL-3.0 program use the code. Where a
+# crate offers a choice, the first one here that it offers is used.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+    "MIT-0",
+    "0BSD",
+    "CC0-1.0",
+    "Unlicense",
+    # Fonts, which the program carries as data: egui's own
+    # (epaint_default_fonts), the Ubuntu font among them.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+# The release builds' systems (publish/root/.github/workflows/release.yml).
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+]
+# Only what goes into the program: not the tests' crates, nor those used only
+# to build it.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Crates whose licensing cargo-about's authors have worked out by hand.
+workarounds = ["chrono", "linux-raw-sys", "ring", "rustix", "rustls", "unicode-ident"]
+
+# OttoSQL itself (publish = false): its own licence ships beside the notices.
+[private]
+ignore = true

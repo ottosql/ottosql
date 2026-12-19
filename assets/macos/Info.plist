@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The macOS app's Info.plist, @VERSION@ filled in by the release builds
+     (.github/workflows/release.yml). They make the app bundle themselves, as vpk would, so that
+     documents can go in Contents/Resources: Apple's signing wants only code in Contents/MacOS.
+     CFBundleIdentifier is vpk's bundle id there too. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>OttoSQL</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.ottosql.ottosql</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@VERSION@</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleExecutable</key>
+  <string>OttoSQL</string>
+  <key>CFBundleIconFile</key>
+  <string>ottosql.icns</string>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>

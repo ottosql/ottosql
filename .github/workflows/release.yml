@@ -9,6 +9,11 @@
 # Run by hand instead (Actions → Release → Run workflow), it only builds and packages, and keeps
 # the packages on the run's page for a week: a dry run.
 #
+# Every package carries OttoSQL's licence (LICENSE.txt) and THIRD-PARTY-NOTICES.html, the licences
+# of what it's built from (scripts/notices.sh), beside the program, or in the app's
+# Contents/Resources on macOS. A dependency under a licence scripts/notices/about.toml doesn't
+# accept stops the release before anything is built.
+#
 # Unsigned for now. Signing goes in the Package step: on macOS --signAppIdentity,
 # --signInstallIdentity and --notaryProfile, with the certificates in a keychain; on Windows
 # --azureTrustedSignFile.
@@ -27,6 +32,10 @@ env:
   CARGO_INCREMENTAL: 0
   # Must be the velopack crate's version in Cargo.toml.
   VPK_VERSION: 1.2.161
+  # cargo-about, for the third-party notices: its own Linux build, checked against its digest on
+  # the release page (github.com/EmbarkStudios/cargo-about/releases). Taskfile.yml's is the same.
+  CARGO_ABOUT_VERSION: 0.9.3
+  CARGO_ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: 1
 
@@ -56,9 +65,34 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Version $version"
 
+  # The licences of every crate the program is built from, for all its systems at once, and of
+  # the fonts it bundles.
+  notices:
+    name: Third-party notices
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo-about
+        run: |
+          name=cargo-about-$CARGO_ABOUT_VERSION-x86_64-unknown-linux-musl
+          curl -sSfL -o cargo-about.tar.gz \
+            "https://github.com/EmbarkStudios/cargo-about/releases/download/$CARGO_ABOUT_VERSION/$name.tar.gz"
+          echo "$CARGO_ABOUT_SHA256  cargo-about.tar.gz" | sha256sum -c
+          tar -xzf cargo-about.tar.gz
+          echo "CARGO_ABOUT=$PWD/$name/cargo-about" >> "$GITHUB_ENV"
+      - name: Write them
+        run: scripts/notices.sh notices/THIRD-PARTY-NOTICES.html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notices
+          path: notices/
+          retention-days: 7
+          if-no-files-found: error
+
   package:
     name: Package (${{ matrix.name }})
-    needs: version
+    needs: [version, notices]
     strategy:
       fail-fast: false
       matrix:
@@ -110,9 +144,16 @@ jobs:
             macOS)
               cargo build --release --locked --target aarch64-apple-darwin
               cargo build --release --locked --target x86_64-apple-darwin
-              lipo -create -output stage/OttoSQL \
+              # The app bundle, made here as vpk would make it, so the licences can go in its
+              # Resources (Apple's signing wants only code in Contents/MacOS); vpk adds its updater.
+              app=stage/OttoSQL.app/Contents
+              mkdir -p "$app/MacOS" "$app/Resources"
+              lipo -create -output "$app/MacOS/OttoSQL" \
                 target/aarch64-apple-darwin/release/OttoSQL target/x86_64-apple-darwin/release/OttoSQL
-              lipo -info stage/OttoSQL
+              lipo -info "$app/MacOS/OttoSQL"
+              sed "s/@VERSION@/$VERSION/g" assets/macos/Info.plist > "$app/Info.plist"
+              plutil -lint "$app/Info.plist"
+              cp assets/icon/ottosql.icns "$app/Resources/"
               ;;
             Windows)
               cargo build --release --locked
@@ -140,6 +181,20 @@ jobs:
               ;;
           esac
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: notices
+          path: notices
+      - name: The licences
+        run: |
+          case "$RUNNER_OS" in
+            macOS) dir=stage/OttoSQL.app/Contents/Resources ;;
+            *) dir=stage ;;
+          esac
+          cp notices/THIRD-PARTY-NOTICES.html "$dir/"
+          cp LICENSE "$dir/LICENSE.txt"
+          ls -la "$dir"
+
       # The last release's packages, so this one's can be deltas from it. None the first time.
       - name: The last release
         env:
@@ -151,13 +206,14 @@ jobs:
 
       - name: Package
         run: |
-          common=(--packId OttoSQL --packVersion "$VERSION" --packDir stage --packTitle OttoSQL
+          common=(--packId OttoSQL --packVersion "$VERSION" --packTitle OttoSQL
                   --channel "$CHANNEL" --outputDir releases)
           case "$RUNNER_OS" in
             macOS)
               # No --runtime: the package then names no architecture (rid "osx"), right for one app
               # that runs on both; the .pkg allows x86_64 and arm64 whatever it's given (checked).
-              vpk pack "${common[@]}" --mainExe OttoSQL \
+              # The bundle the Build step made, which vpk keeps as it is but for its updater.
+              vpk pack "${common[@]}" --packDir stage/OttoSQL.app --mainExe OttoSQL \
                 --icon assets/icon/ottosql.icns --bundleId dev.ottosql.ottosql
               # The download Mac users expect: the app beside a shortcut to Applications, to drag
               # across. The same app as the portable zip's, so it updates itself wherever it goes.
@@ -174,10 +230,10 @@ jobs:
               done
               ;;
             Windows)
-              vpk pack "${common[@]}" --mainExe OttoSQL.exe --icon assets/icon/ottosql.ico
+              vpk pack "${common[@]}" --packDir stage --mainExe OttoSQL.exe --icon assets/icon/ottosql.ico
               ;;
             Linux)
-              vpk pack "${common[@]}" --mainExe OttoSQL --runtime "$RID" \
+              vpk pack "${common[@]}" --packDir stage --mainExe OttoSQL --runtime "$RID" \
                 --icon assets/icon/png/ottosql-512.png --categories Development
               ;;
           esac
