@@ -535,8 +535,22 @@ pub fn even_digits(data: &[u8], index: u32) -> bool {
 /// or they're the digits it has already. Only its character map changes.
 pub fn tabular_digits(data: &[u8], index: u32) -> Option<Vec<u8>> {
     use write_fonts::read::tables::gsub::{SingleSubst, SubstitutionSubtables};
-    use write_fonts::read::{FontRef, TableProvider};
+    use write_fonts::read::tables::layout::CoverageTable;
+    use write_fonts::read::{FontRef, ReadError, TableProvider};
     use write_fonts::types::{GlyphId, Tag};
+
+    /// The pairs of a substitution that adds `delta` to each glyph it covers, wrapping at `mask`.
+    fn shifted(coverage: Result<CoverageTable, ReadError>, delta: i32, mask: u32) -> Vec<(GlyphId, GlyphId)> {
+        let covered = coverage.into_iter().flat_map(|c| c.iter());
+        covered.map(|g| (g, GlyphId::new((g.to_u32() as i32 + delta) as u32 & mask))).collect()
+    }
+    /// The pairs of a substitution that lists the glyph for each glyph it covers.
+    fn listed(
+        coverage: Result<CoverageTable, ReadError>,
+        to: impl Iterator<Item = GlyphId>,
+    ) -> Vec<(GlyphId, GlyphId)> {
+        coverage.into_iter().flat_map(|c| c.iter()).zip(to).collect()
+    }
 
     let font = FontRef::from_index(data, index).ok()?;
     let cmap = font.cmap().ok()?;
@@ -559,26 +573,16 @@ pub fn tabular_digits(data: &[u8], index: u32) -> Option<Vec<u8>> {
             let Ok(lookup) = lookups.lookups().get(index.get() as usize) else { continue };
             let Ok(SubstitutionSubtables::Single(subtables)) = lookup.subtables() else { continue };
             for subtable in subtables.iter().flatten() {
-                let pairs: Vec<(GlyphId, GlyphId)> = match &subtable {
-                    SingleSubst::Format1(s) => s
-                        .coverage()
-                        .into_iter()
-                        .flat_map(|c| {
-                            let delta = s.delta_glyph_id() as i32;
-                            c.iter().map(move |g| {
-                                (GlyphId::from(g), GlyphId::new((g.to_u32() as i32 + delta) as u32 & 0xFFFF))
-                            })
-                        })
-                        .collect(),
-                    SingleSubst::Format2(s) => s
-                        .coverage()
-                        .into_iter()
-                        .flat_map(|c| {
-                            c.iter()
-                                .zip(s.substitute_glyph_ids())
-                                .map(|(g, to)| (GlyphId::from(g), GlyphId::from(to.get())))
-                        })
-                        .collect(),
+                // Formats 3 and 4 are 1 and 2 for fonts of more than 65,535 glyphs.
+                let pairs = match &subtable {
+                    SingleSubst::Format1(s) => shifted(s.coverage(), s.delta_glyph_id().into(), 0xFFFF),
+                    SingleSubst::Format3(s) => shifted(s.coverage(), s.delta_glyph_id().to_i32(), 0xFF_FFFF),
+                    SingleSubst::Format2(s) => {
+                        listed(s.coverage(), s.substitute_glyph_ids().iter().map(|g| GlyphId::from(g.get())))
+                    }
+                    SingleSubst::Format4(s) => {
+                        listed(s.coverage(), s.substitute_glyph_ids().iter().map(|g| GlyphId::from(g.get())))
+                    }
                 };
                 for (from, to) in pairs {
                     if digits.contains(&from) && from != to {
@@ -849,13 +853,12 @@ mod tests {
         for bundled in &BUNDLED {
             let data = defs.font_data[bundled.key].font.clone();
             let data: &[u8] = (*data).as_ref();
-            let font = harfrust::FontRef::new(data).unwrap();
-            let shaper_data = harfrust::ShaperData::new(&font);
-            let shaper = shaper_data.shaper(&font).build();
-            let mut buffer = harfrust::UnicodeBuffer::new();
-            buffer.push_str(text);
-            buffer.guess_segment_properties();
-            let shaped = shaper.shape(buffer, harfrust::ShapeOptions::new());
+            let font = harfrust::Font::new(data.to_vec(), 0).unwrap();
+            let mut shaped = harfrust::Buffer::new();
+            shaped.push_str(text);
+            shaped.guess_segment_properties();
+            harfrust::shape(&harfrust::ShaperFont::new(&font), &mut shaped, harfrust::ShapeOptions::new())
+                .unwrap();
             let skrifa = FontRef::new(data).unwrap();
             let (names, charmap) = (skrifa.glyph_names(), skrifa.charmap());
             let name = |glyph| names.get(glyph).unwrap().as_str().to_owned();

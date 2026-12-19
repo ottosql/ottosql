@@ -1739,8 +1739,7 @@ fn render_structure_round_2() {
         fold(&mut app, "Indexes");
         app.get_by_role_and_label(Role::Button, "Add a check").click();
         app.run_ok();
-        app.get_by_role_and_label(Role::Button, "Add email to the expression").click();
-        app.run_ok();
+        insert_column(&mut app, "email");
         app.event(Event::Text(" LIKE '%@%'".into()));
         app.run_ok();
         app.get_by_role_and_label(Role::Button, "Add check").click();

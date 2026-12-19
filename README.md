@@ -142,6 +142,15 @@ OTTOSQL_TEST_WRITE=1 OTTOSQL_TEST_MYSQL='root:ottosql-test@127.0.0.1:3306/ottosq
   cargo test --test live_servers -- --nocapture
 ```
 
+The AI's tests reach real servers only when asked: `OTTOSQL_TEST_NETWORK=1` tries the providers'
+APIs with keys that can't work, so it costs nothing, and `OTTOSQL_TEST_OLLAMA` names a local
+OpenAI-compatible server:
+
+```sh
+OTTOSQL_TEST_NETWORK=1 cargo test --lib network -- --nocapture
+OTTOSQL_TEST_OLLAMA=http://127.0.0.1:11434/v1 cargo test --lib network -- --nocapture
+```
+
 To test connections over SSH, against an SSH server with a PostgreSQL and a MySQL that only it can
 reach, all in Docker (your own `~/.ssh` and SSH agent aren't touched):
 

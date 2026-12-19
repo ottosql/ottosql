@@ -1962,7 +1962,7 @@ impl eframe::App for ConnectApp {
         // A window that turned into a workspace this pass draws it once more as
         // part of this pass, before it draws itself. A repaint it asked for while
         // drawn here would otherwise still be waiting, and egui lets no other
-        // through until it has painted on its own (egui 0.37); so it would show
+        // through until it has painted on its own (egui 0.37 and 0.38); so it would show
         // Connections until the pointer moved over it.
         for viewport in std::mem::take(&mut self.switched) {
             let Some(window) = self.windows.iter().find(|w| w.viewport == viewport) else { continue };

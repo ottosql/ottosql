@@ -275,7 +275,7 @@ fn apply(style: &mut Style, p: &Palette, theme: Theme) {
     v.extreme_bg_color = p.surface;
     v.text_edit_bg_color = Some(p.surface);
     v.faint_bg_color = p.panel;
-    v.code_bg_color = p.panel;
+    v.code.bg_color = p.panel;
     v.hyperlink_color = p.accent;
     v.error_fg_color = p.err;
     v.warn_fg_color = p.env_stg.0;

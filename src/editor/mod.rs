@@ -499,7 +499,12 @@ pub fn highlight(text: &str, p: &Palette, dialect: Dialect, font: &FontId) -> La
             Kind::Word | Kind::Quoted | Kind::Space => format(p.fg, false),
         };
         let byte_range = ByteIndex(token.range.start)..ByteIndex(token.range.end);
-        job.sections.push(egui::text::LayoutSection { leading_space: 0.0, byte_range, format: fmt });
+        job.sections.push(egui::text::LayoutSection {
+            leading_space: 0.0,
+            wrap_indent: 0.0,
+            byte_range,
+            format: fmt,
+        });
     }
     job
 }

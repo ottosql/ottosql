@@ -1554,13 +1554,14 @@ mod custom_endpoints {
 mod network {
     use super::*;
 
-    /// Reaches the real API over TLS with a key that can't work, so it costs
-    /// nothing: `cargo test --lib network -- --ignored`.
+    /// A local OpenAI-compatible server lists its models and answers. Only with
+    /// `OTTOSQL_TEST_OLLAMA` set to its address (`http://127.0.0.1:11434/v1`, say).
     #[tokio::test]
-    #[ignore = "uses the network"]
     async fn a_real_openai_compatible_server_lists_and_answers() {
-        // OTTOSQL_TEST_OLLAMA=http://127.0.0.1:11434/v1, say. Skipped without it.
-        let Ok(address) = std::env::var("OTTOSQL_TEST_OLLAMA") else { return };
+        let Ok(address) = std::env::var("OTTOSQL_TEST_OLLAMA") else {
+            eprintln!("OTTOSQL_TEST_OLLAMA not set; skipping");
+            return;
+        };
         let api = Api::default().through(Provider::Custom, Some(&address));
         let models = api.models(Provider::Custom, "").await.unwrap();
         let model = &models.first().expect("a model pulled on that server").id;
@@ -1570,9 +1571,14 @@ mod network {
         eprintln!("{model} said: {}", reply.text);
     }
 
+    /// Reaches the real APIs over TLS with keys that can't work, so it costs
+    /// nothing. Only with `OTTOSQL_TEST_NETWORK=1`, so the suite runs offline.
     #[tokio::test]
-    #[ignore = "uses the network"]
     async fn tls_reaches_the_real_apis() {
+        if std::env::var("OTTOSQL_TEST_NETWORK").as_deref() != Ok("1") {
+            eprintln!("OTTOSQL_TEST_NETWORK not set; skipping");
+            return;
+        }
         let api = Api::default();
         let err = api.models(Provider::Anthropic, "sk-ant-not-a-key").await.unwrap_err();
         assert!(err.contains("refused the API key"), "{err}");
