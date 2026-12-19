@@ -26,6 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sqlx::Connection as _;
+use sqlx::Row as _;
 use sqlx::mysql::{
     MySqlConnectOptions, MySqlConnection, MySqlDatabaseError, MySqlPool, MySqlPoolOptions, MySqlSslMode,
 };
@@ -103,6 +104,7 @@ impl Failure {
     /// at all, said plainly, with how under it (CONN-15).
     pub(crate) fn of(err: &sqlx::Error) -> Self {
         match err {
+            _ if pooler_refused(err) => Self::pooler(),
             sqlx::Error::Database(db) => Self { broken: connection_failed(err), ..Self::plain(db.message()) },
             other if connection_failed(other) => {
                 Self { broken: true, ..Self::new(UNREACHED, other.to_string()) }
@@ -115,16 +117,65 @@ impl Failure {
     pub(crate) fn broken_by(self, err: &sqlx::Error) -> Self {
         Self { broken: connection_failed(err), ..self }
     }
+
+    /// A connection pooler between OttoSQL and the database, which it can't
+    /// work through yet: never a lost connection, as trying again won't help.
+    pub(crate) fn pooler() -> Self {
+        Self::new(
+            POOLER,
+            "Connect to the database directly instead: on Neon, the host name without “-pooler”.",
+        )
+    }
 }
 
 /// What's said when the server couldn't be talked to at all.
 pub const UNREACHED: &str = "Couldn't reach the server";
 
+/// What's said when a connection pooler stands between OttoSQL and the database.
+pub const POOLER: &str = "OttoSQL can't connect through a connection pooler yet";
+
+/// A connection asked for read-only that came back without it: something
+/// between OttoSQL and PostgreSQL dropped the setting, as a connection pooler
+/// told to ignore it does.
+#[derive(Debug)]
+struct PoolerDropped;
+
+impl std::fmt::Display for PoolerDropped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the server didn't keep the read-only setting asked for")
+    }
+}
+
+impl std::error::Error for PoolerDropped {}
+
+/// Whether `err` is a connection pooler's doing (tested with PgBouncer,
+/// 2026-12-19). Browsing's connections ask PostgreSQL for read-only as they
+/// connect (AI-11), which a pooler in transaction mode can't keep for them:
+/// PgBouncer refuses any setting it doesn't track, or, told to, drops it
+/// ([`PoolerDropped`]). One that passes it on but doesn't keep prepared
+/// statements between transactions makes sqlx's own clash or go missing
+/// (42P05, 26000). Refused, not worked around, until people ask (V1.md).
+pub(crate) fn pooler_refused(err: &sqlx::Error) -> bool {
+    match err {
+        sqlx::Error::Configuration(e) => e.is::<PoolerDropped>(),
+        sqlx::Error::Database(db) => {
+            let message = db.message();
+            message.starts_with("unsupported startup parameter")
+                || (matches!(db.code().as_deref(), Some("42P05" | "26000")) && message.contains("\"sqlx_s_"))
+        }
+        _ => false,
+    }
+}
+
 /// Whether the connection itself failed rather than the statement: lost,
 /// reset, refused or timed out, or ended by the server (PostgreSQL's and
 /// MySQL's connection errors, 08…; an operator or crash ending PostgreSQL's
 /// session, 57P01–57P03; MySQL or MariaDB shutting down, 1053, or killing it, 1927).
+/// Never a pooler's refusal, which another try won't change.
 pub(crate) fn connection_failed(err: &sqlx::Error) -> bool {
+    if pooler_refused(err) {
+        return false;
+    }
     match err {
         sqlx::Error::Io(_)
         | sqlx::Error::Tls(_)
@@ -241,17 +292,21 @@ impl Session {
         ReadOnly(match self {
             Session::Postgres(pool) => {
                 // Set as it connects, so no statement ever runs without it.
-                let options =
-                    (*pool.connect_options()).clone().options([("default_transaction_read_only", "on")]);
+                let options = pg_read_only((*pool.connect_options()).clone());
                 Session::Postgres(
                     pool.options()
                         .clone()
                         .max_connections(READERS)
                         .after_connect(|conn, _| {
                             Box::pin(async move {
-                                let on: String = sqlx::query_scalar("SHOW transaction_read_only")
+                                // Unprepared: behind a pooler that doesn't keep prepared
+                                // statements, a failing check here is retried until the
+                                // pool's time limit and said as a lost connection, where
+                                // the reads after it say what's wrong (2026-12-19).
+                                let on: String = sqlx::raw_sql("SHOW transaction_read_only")
                                     .fetch_one(&mut *conn)
-                                    .await?;
+                                    .await?
+                                    .try_get(0)?;
                                 confirmed(on == "on")
                             })
                         })
@@ -366,7 +421,17 @@ async fn probe(
     let (server, detail, database) = bounded(cfg, async {
         Ok(match cfg.driver {
             Driver::Postgres => {
-                let mut conn = PgConnection::connect_with(&pg_options(&route, pw)).await?;
+                // Read-only as browsing's connections are (Session::read_only), and
+                // checked first, unprepared, so a connection pooler in between, which
+                // refuses the setting or drops it, is found here and not as a lost
+                // connection once the window's open.
+                let mut conn = PgConnection::connect_with(&pg_read_only(pg_options(&route, pw))).await?;
+                let on: String =
+                    sqlx::raw_sql("SHOW transaction_read_only").fetch_one(&mut conn).await?.try_get(0)?;
+                if on != "on" {
+                    let _ = conn.close().await;
+                    return Err(sqlx::Error::Configuration(Box::new(PoolerDropped)));
+                }
                 let version = pg_version(&mut conn).await?;
                 let database: String =
                     sqlx::query_scalar("SELECT current_database()::text").fetch_one(&mut conn).await?;
@@ -510,6 +575,11 @@ async fn bounded<T>(
     }
 }
 
+/// `options` asking that every transaction be read-only, from the moment it connects.
+fn pg_read_only(options: PgConnectOptions) -> PgConnectOptions {
+    options.options([("default_transaction_read_only", "on")])
+}
+
 fn pg_options(cfg: &ConnectionConfig, password: Option<&str>) -> PgConnectOptions {
     let s = &cfg.server;
     let mut opts = PgConnectOptions::new_without_pgpass()
@@ -625,6 +695,9 @@ fn timed_out(cfg: &ConnectionConfig, limit: Duration) -> Failure {
 
 /// Turns a driver error into a sentence naming the likely cause.
 fn describe(err: &sqlx::Error, cfg: &ConnectionConfig) -> Failure {
+    if pooler_refused(err) {
+        return Failure::pooler();
+    }
     let where_ = target(cfg);
     match err {
         sqlx::Error::Io(io) => describe_io(io, cfg),
@@ -693,6 +766,21 @@ mod tests {
         d.set_driver(Driver::Sqlite);
         d.path = path.display().to_string();
         d.to_config(false).unwrap()
+    }
+
+    /// A pooler that dropped the read-only setting is said as a pooler, never as
+    /// a lost connection to try again; a timeout still is one.
+    #[test]
+    fn a_dropped_read_only_setting_is_a_pooler_not_a_lost_connection() {
+        let dropped = sqlx::Error::Configuration(Box::new(PoolerDropped));
+        assert!(pooler_refused(&dropped));
+        assert!(!connection_failed(&dropped));
+        let said = Failure::of(&dropped);
+        assert_eq!((said.message.as_str(), said.broken), (POOLER, false));
+        assert_eq!(describe(&dropped, &sqlite_cfg(std::path::Path::new("/x.db"))), said);
+        assert!(!pooler_refused(&sqlx::Error::PoolTimedOut));
+        assert!(Failure::of(&sqlx::Error::PoolTimedOut).broken);
+        assert!(!pooler_refused(&confirmed(false).unwrap_err()));
     }
 
     /// Refused by SQLite itself, whatever's asked and in whichever journal mode.

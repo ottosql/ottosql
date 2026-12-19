@@ -309,7 +309,12 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 /// The live server the environment variable `var` names, as
 /// `user:password@host:port[/database]`: a saved-connection shape and its password.
 pub fn config_from_env(var: &str, driver: Driver) -> Option<(ConnectionConfig, String)> {
-    let spec = std::env::var(var).ok()?;
+    Some(config_from_spec(&std::env::var(var).ok()?, driver))
+}
+
+/// A live server named as `user:password@host:port[/database]`: a
+/// saved-connection shape and its password.
+pub fn config_from_spec(spec: &str, driver: Driver) -> (ConnectionConfig, String) {
     let (credentials, address) = spec.rsplit_once('@').expect("expected user:password@host:port");
     let (user, password) = credentials.split_once(':').unwrap_or((credentials, ""));
     let (host_port, database) = address.split_once('/').unwrap_or((address, ""));
@@ -321,7 +326,7 @@ pub fn config_from_env(var: &str, driver: Driver) -> Option<(ConnectionConfig, S
     draft.port = port.into();
     draft.user = user.into();
     draft.database = database.into();
-    Some((draft.to_config(false).unwrap(), password.to_owned()))
+    (draft.to_config(false).unwrap(), password.to_owned())
 }
 
 /// Steps the UI until a label containing `text` appears; I/O runs on real threads.

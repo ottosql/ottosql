@@ -66,6 +66,30 @@ async fn postgres_with_no_user_says_one_is_needed() {
     assert!(refused.message.contains("no PostgreSQL user name"), "{refused:?}");
 }
 
+/// Through a connection pooler, which OttoSQL can't work through yet, Test and
+/// Connect both say so plainly, and not as a lost connection to try again
+/// (2026-12-19). `OTTOSQL_TEST_PG_POOLERS` names them, space-separated, each
+/// as `user:password@host:port/database`: PgBouncer in transaction mode, as it
+/// comes (it refuses the read-only setting browsing connects with), and told to
+/// drop it (`ignore_startup_parameters = extra_float_digits, options`).
+#[tokio::test]
+async fn postgres_through_a_pooler_is_refused_plainly() {
+    let Ok(specs) = std::env::var("OTTOSQL_TEST_PG_POOLERS") else {
+        eprintln!("OTTOSQL_TEST_PG_POOLERS not set; skipping");
+        return;
+    };
+    for spec in specs.split_whitespace() {
+        let (config, password) = common::config_from_spec(spec, Driver::Postgres);
+        let tested = db::test(&config, Some(password.clone())).await.unwrap_err();
+        eprintln!("{}:{}: {tested:?}", config.server.host, config.server.port);
+        assert_eq!((tested.message.as_str(), tested.broken), (db::POOLER, false), "{tested:?}");
+        let Err(opened) = db::open(&config, Some(password)).await else {
+            panic!("{}: opened through a pooler", config.server.port);
+        };
+        assert_eq!(opened, tested);
+    }
+}
+
 #[tokio::test]
 async fn mysql_handshake() {
     handshake("OTTOSQL_TEST_MYSQL", Driver::Mysql, "M").await;

@@ -164,7 +164,14 @@ jobs:
               dmg=$(mktemp -d)
               ditto -x -k releases/OttoSQL-osx-Portable.zip "$dmg"
               ln -s /Applications "$dmg/Applications"
-              hdiutil create -volname OttoSQL -srcfolder "$dmg" -ov -format UDZO releases/OttoSQL.dmg
+              # hdiutil sometimes fails with "Resource busy" on GitHub's Macs, something else still
+              # holding the image; it goes through on another try.
+              for try in 1 2 3 4 5; do
+                hdiutil create -volname OttoSQL -srcfolder "$dmg" -ov -format UDZO releases/OttoSQL.dmg && break
+                [ "$try" -lt 5 ] || exit 1
+                echo "hdiutil failed (try $try of 5); trying again in 10 s."
+                sleep 10
+              done
               ;;
             Windows)
               vpk pack "${common[@]}" --mainExe OttoSQL.exe --icon assets/icon/ottosql.ico
